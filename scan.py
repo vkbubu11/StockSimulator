@@ -69,8 +69,11 @@ def scan_ticker(args):
 def main(limit=None):
     W = load_weights()
     tickers = nasdaq_list()["Symbol"].tolist()[:limit]
+    from strategy.dashboard import last_close
+    from sim import TRADING_DAY
+    cutoff = last_close(pd.Timestamp.now(tz="UTC"), TRADING_DAY)
     raw = yf_download(tickers + ["SPY", *MKT_TENORS, "^IRX"], period="5y", actions=True)  # TimesFM needs 512 days of context
-    raw = raw.loc[raw["Close"]["SPY"].notna()]
+    raw = raw.loc[raw["Close"]["SPY"].notna() & (raw.index <= cutoff)]
     try:
         curves = tfm_curves(raw, tickers, W)
     except Exception as e:  # TimesFM failing must not stop the scan: GARCH as before
@@ -92,7 +95,7 @@ def main(limit=None):
         table["fund"], table["mc"] = table["ticker"].map(s["fund"]), table["ticker"].map(s["mc"])
     except Exception as e:  # no SEC data must not stop the scan
         print(f"Fundamentális pontszám kimaradt ({type(e).__name__}: {e}).")
-    joblib.dump({"lag": 756, "date": str(px.index[-1].date()), "created": str(pd.Timestamp.now()), "table": table,
+    joblib.dump({"closed_session": True, "lag": 756, "date": str(px.index[-1].date()), "created": str(pd.Timestamp.now()), "table": table,
                  "tickers": int(table["ticker"].nunique())}, SCAN_FILE)
     print(f"{table['ticker'].nunique()} ticker szűrve, {px.index[-1].date()} záróárakkal -> {SCAN_FILE}")
 
