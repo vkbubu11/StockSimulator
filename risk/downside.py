@@ -54,11 +54,19 @@ def models():
                                                                  l2_regularization=10, random_state=0)}
 
 
-def at_coverage(cases, risk, keep):
-    """Keep the `keep` share of each day's companies with the lowest risk (at least one; ties by ticker).
-    missed = big losses among the kept, as a share of all big losses; false_alarm = dropped companies without a big loss, as a share of the dropped."""
-    d = cases.assign(risk=np.asarray(risk)).sort_values(["day", "risk", "ticker"])
+def select(cases, risk, keep):
+    """Keep max(1, floor(n * keep)) of each day's candidates with the lowest risk, ties by ticker. Pass every candidate of the
+    decision day, also those whose outcome later turns out to be unknown: otherwise the future would change the choice."""
+    d = cases[["day", "ticker"]].assign(risk=np.asarray(risk)).sort_values(["day", "risk", "ticker"])
     kept = d.groupby("day").cumcount() < np.maximum(1, np.floor(keep * d.groupby("day")["ticker"].transform("size")))
-    loss, out = d["loss"].astype(bool), ~kept
-    return {"coverage": float(kept.mean()), "loss_kept": float(loss[kept].mean()), "missed": float((loss & kept).sum() / max(loss.sum(), 1)),
-            "false_alarm": float((~loss & out).sum() / max(out.sum(), 1)), "failed_kept": float(d["failed"][kept].mean()), "kept": kept.reindex(cases.index)}
+    return kept.reindex(cases.index)
+
+
+def at_coverage(cases, risk, keep):
+    """Outcome of select() on the cases with a known outcome. loss_kept is (low, high): a same-day double touch counts as no loss, then as a loss.
+    missed = big losses among the kept, as a share of all big losses; false_alarm = dropped cases surely without a big loss, as a share of the dropped."""
+    kept = select(cases, risk, keep)
+    d, k = cases[cases["known"]], kept[cases["known"]]
+    loss, unsure = d["loss"].astype(bool), d["ambiguous"].astype(bool)
+    return {"coverage": float(k.mean()), "loss_kept": (float(loss[k].mean()), float((loss | unsure)[k].mean())), "missed": float((loss & k).sum() / max(loss.sum(), 1)),
+            "false_alarm": float((~loss & ~unsure & ~k).sum() / max((~k).sum(), 1)), "failed_kept": float(d["failed"][k].mean()), "kept": kept}

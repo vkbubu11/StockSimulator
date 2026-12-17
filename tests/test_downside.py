@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from risk.downside import FEATURES, FILED, PRICE, at_coverage, attach_filed, daily_ranks, price_features
+from risk.downside import FEATURES, FILED, PRICE, at_coverage, attach_filed, daily_ranks, price_features, select
 
 DAYS = pd.bdate_range("2018-01-01", periods=900)
 
@@ -51,12 +51,26 @@ class Downside(unittest.TestCase):
         self.assertTrue((daily_ranks(c).iloc[3] == 0).all())
 
     def test_same_coverage(self):
-        c = pd.DataFrame({"day": DAYS[[0] * 4 + [1]], "ticker": list("ABCDA"), "loss": [True, False, True, False, True], "failed": False})
+        c = pd.DataFrame({"day": DAYS[[0] * 4 + [1]], "ticker": list("ABCDA"), "loss": [True, False, True, False, True], "failed": False,
+                          "known": True, "ambiguous": False})
         r = at_coverage(c, [.9, .1, .2, .2, .5], .5)
         self.assertEqual(r["kept"].tolist(), [False, True, True, False, True])  # tie of C and D by ticker; a day keeps at least one
         self.assertAlmostEqual(r["coverage"], .6)
         self.assertAlmostEqual(r["missed"], 2 / 3)
         self.assertAlmostEqual(r["false_alarm"], .5)
+
+        c["ambiguous"] = [False, True, False, False, False]
+        low, high = at_coverage(c, [.9, .1, .2, .2, .5], .5)["loss_kept"]
+        self.assertAlmostEqual(low, 2 / 3)
+        self.assertAlmostEqual(high, 1)
+
+    def test_other_companys_later_data_error_changes_nothing(self):
+        c = pd.DataFrame({k: [3., 1., 2.] for k in FEATURES}).assign(day=DAYS[0], ticker=list("CAB"), loss=False, failed=False, ambiguous=False, known=True)
+        later = c.assign(known=[True, True, False])  # B's outcome turns out to be unknown months later
+        pd.testing.assert_frame_equal(daily_ranks(c), daily_ranks(later))
+        self.assertEqual(select(c, 0., .75).tolist(), [False, True, True])
+        self.assertEqual(at_coverage(later, 0., .75)["kept"].tolist(), [False, True, True])
+        self.assertEqual(at_coverage(later, 0., .75)["coverage"], .5)
 
 
 if __name__ == "__main__":
