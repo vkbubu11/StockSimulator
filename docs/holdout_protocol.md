@@ -17,7 +17,7 @@ A NASDAQ-cégek 2013–2026-os eredményeit a fejlesztés közben láttuk, és a
 
 `validation/holdout.py`, `FROZEN`; az azonosítóját teszt rögzíti. Jeles nap (VIX ≥ 24,5), volatilitás ≥ 80%, 20 napos medián forgalom ≥ 1M USD, ár ≥ 1 USD, cégérték ≥ 2 mrd USD, fundamentális pontszám a felső 30%-ban, az ár nem magasabb, mint 756 kereskedési nappal korábban, SPAC-ok nélkül. Vétel másnap nyitón 2000 USD-ért, célár nettó +10%, határidő 6 naptári hónap. Sorrend: pontszám, majd ticker.
 
-- **Pontszám:** ugyanaz a 8 jel és havi eljárás (`fundamental_study.panel`). Az A mintában a rangsor a NYSE-cégek között készül, a B mintában a teljes NASDAQ-kör és a 34 cég között.
+- **Pontszám:** ugyanaz a 8 jel és havi eljárás (`fundamental_study.panel`), egy eltéréssel: a hibás (10-szeres) árugrást mutató papír csak az ugrás napjától marad ki, nem visszamenőleg is (`hindsight=False`). Így a jövő nem módosítja a korábbi rangsort. Az A mintában a rangsor a NYSE-cégek között készül, a B mintában a teljes NASDAQ-kör és a 34 cég között.
 - **Időszak:** 2013-tól minden olyan jeles nap, amelynek az ablaka a letöltött adatok végéig és `HOLDOUT_START` előtt lezárult.
 - **Összehasonlító csoport (eredeti szűrő):** ugyanezek a feltételek a 3 éves szabály nélkül. „Többi” = az eredeti szűrőn átmegy, a 3 évesen nem.
 
@@ -28,7 +28,13 @@ A NASDAQ-cégek 2013–2026-os eredményeit a fejlesztés közben láttuk, és a
    - az esetek célárelérésének epizódonkénti 95%-os intervalluma 90% felett kezdődik, **és**
    - egyszerre egy céggel az ügyletek célárelérésének egyoldali 95%-os Clopper–Pearson alsó korlátja legalább 90% (bukó nélkül ehhez 29 ügylet kell).
 
+   **Ez az „igen” feltételes:** azt feltételezi, hogy az egymás utáni ügyletek függetlenek. Ugyanazon válság ügyletei nem azok, és bukó nélkül a bootstrap 100–100%-ra szűkül. Ezért mindig mellette áll a feltevés nélküli, epizódszintű válasz: akkor „igen”, ha a bukós epizódok arányának egzakt felső korlátja legfeljebb 10% (ehhez 29 bukó nélküli epizód kellene, ennyi 2013 óta nem volt). A riport feltétel nélküli igazolást csak ennek teljesülésekor állíthat.
+
 **Kevés adat:** 30-nál kevesebb szűrt eset vagy 5-nél kevesebb epizód esetén a válasz „nem dönthető el”, bármilyen szép az arány.
+
+## Ismeretlen kimenetek
+
+Ismeretlen az eset, ha a belépés napján nincs ár, vagy a kiszállás előtt hibás (10-szeres) árugrás van. **A vételi sorrend minden jelöltből készül; az ismeretlen első helyére nem lép a második.** Az elsődleges válaszokban az ismeretlen eset a szabály ellen számít: a befagyasztott szabálynál bukó, a többinél siker, és a határidőig leköti a pénzt. Az ismert esetek arányát külön közöljük.
 
 ## Másodlagos eredmények
 

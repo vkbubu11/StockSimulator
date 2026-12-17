@@ -3,7 +3,8 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from validation.holdout import FROZEN, FROZEN_ID, candidates, lower_bound, missing_bankruptcies, outcomes, verdict
+from fundamental_study import panel
+from validation.holdout import FROZEN, FROZEN_ID, candidates, lower_bound, missing_bankruptcies, outcomes, verdict, worst_case
 
 DAYS = pd.bdate_range("2019-01-01", periods=1100)
 
@@ -63,6 +64,30 @@ class Pipeline(unittest.TestCase):
         self.assertTrue(late.loc[(DAYS[800], "WIN"), "failed"])  # bought after the rise
 
 
+class Score(unittest.TestCase):
+    def test_later_price_error_leaves_earlier_ranks_alone(self):
+        r, q = np.random.default_rng(0), pd.date_range("2018-03-31", periods=18, freq="QE")
+        f = []
+        for k, t in enumerate(("X", "Y", "Z")):
+            for item in ("rev", "gp", "ni", "cfo", "wshares"):
+                f += [(item, e - pd.Timedelta(days=90), e, (k + 2) * 1e7 * (1 + r.random()), e + pd.Timedelta(days=40), t) for e in q]
+            for item in ("assets", "liab", "equity", "cash", "shares"):
+                f += [(item, pd.NaT, e, (k + 2) * 1e8 * (1 + r.random()), e + pd.Timedelta(days=40), t) for e in q]
+        facts = pd.DataFrame(f, columns=["item", "start", "end", "val", "filed", "ticker"])
+        p = market(X=np.full(len(DAYS), 50.), Y=np.full(len(DAYS), 40.), Z=np.full(len(DAYS), 30.), SPY=np.full(len(DAYS), 300.))
+        p = pd.concat([p, p[["Close"]].rename(columns={"Close": "Adj Close"}, level=0), (p[["Close"]] * 0).rename(columns={"Close": "Stock Splits"}, level=0)], axis=1)
+        jump = p.copy()
+        for k in ("Open", "High", "Low", "Close", "Adj Close"):
+            jump[k, "Y"] = np.where(DAYS >= DAYS[900], 20, 1) * p[k, "Y"]
+        self.assertGreater(jump["Adj Close", "Y"].pct_change().max(), 9)
+        before = lambda d: d[d["date"] < DAYS[900]].sort_values(["date", "ticker"])[["date", "ticker", "rank"]].reset_index(drop=True)
+        clean, broken = panel(facts, p, hindsight=False), panel(facts, jump, hindsight=False)
+        self.assertGreater(before(clean)["rank"].notna().sum(), 30)
+        pd.testing.assert_frame_equal(before(clean), before(broken))
+        self.assertEqual(set(broken[broken["date"] >= DAYS[900]]["ticker"]), {"X", "Z"})
+        self.assertNotIn("Y", set(panel(facts, jump)["ticker"]))  # the original procedure of the 2013-2026 study
+
+
 class Verdict(unittest.TestCase):
     def cases(self, fails, others, episodes=6, per=10):
         d = pd.date_range("2014-01-06", periods=episodes, freq="200D")
@@ -85,7 +110,28 @@ class Verdict(unittest.TestCase):
         for c in (self.cases(0, 3, episodes=4), self.cases(0, 3, per=4)):
             self.assertIsNone(verdict(c)["filter_works"])
             self.assertIsNone(verdict(c)["goal_met"])
-        self.assertIsNone(verdict(self.cases(0, 3).assign(known=False))["goal_met"])
+
+    def test_unknown_first_pick_is_not_replaced(self):
+        d = pd.date_range("2014-01-06", periods=30, freq="60D")
+        c = pd.concat([pd.DataFrame({"day": d, "ticker": t, "rank": r, "filter": True, "known": k, "failed": False, "net": .1, "exit_day": d + pd.Timedelta(days=20)}) for t, r, k in (("A", 1., False), ("B", .8, True))], ignore_index=True)
+        v = verdict(c)
+        self.assertEqual((v["unknown"], v["trades"], v["trades_failed"]), (30, 30, 30))
+        self.assertFalse(v["goal_met"])
+        self.assertTrue(verdict(c.assign(known=True))["goal_met"])
+
+    def test_unknown_counts_against_the_rule_on_both_sides(self):
+        c = self.cases(0, 3)
+        self.assertEqual(worst_case(c.assign(known=False)).groupby("filter")["failed"].mean().to_dict(), {False: 0, True: 1})
+
+    def test_episode_answer_does_not_assume_independence(self):
+        v = verdict(self.cases(0, 3, episodes=29))
+        self.assertEqual((v["goal_met"], v["goal_by_episode"], v["failed_episodes"]), (True, True, 0))
+        packed = self.cases(0, 3, episodes=29)
+        packed["day"] = pd.Timestamp("2014-01-06") + (packed["day"] - packed["day"].min()) / 200 * 25  # the same trades inside one long crisis
+        packed["exit_day"] = packed["day"] + pd.Timedelta(days=5)
+        far = packed.assign(day=packed["day"] + pd.Timedelta(days=4000), exit_day=packed["exit_day"] + pd.Timedelta(days=4000))
+        few = verdict(pd.concat([packed, *(far.assign(day=far["day"] + pd.Timedelta(days=2000 * i), exit_day=far["exit_day"] + pd.Timedelta(days=2000 * i)) for i in range(4))], ignore_index=True))
+        self.assertEqual((few["episodes"], few["goal_met"], few["goal_by_episode"]), (5, True, False))
 
     def test_bounds(self):
         self.assertAlmostEqual(lower_bound(29, 29), .05 ** (1 / 29))

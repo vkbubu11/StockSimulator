@@ -43,7 +43,8 @@ def candidates(prices, scores, vix, calendar, spacs=(), only=None, start="2013-0
 
 
 def outcomes(cases, prices, calendar, cfg=FROZEN, delay=0):
-    """Outcome of every case under cfg; delay = buy this many sessions later than the rule says."""
+    """Outcome of every case under cfg; delay = buy this many sessions later than the rule says.
+    An unknown outcome (no price on the entry day, or a price error before the exit) keeps the money tied up until the deadline."""
     full = calendar.union(pd.bdate_range(calendar[-1] + pd.Timedelta(days=1), periods=200))
     rows = []
     for ticker, g in cases.groupby("ticker"):
@@ -55,7 +56,8 @@ def outcomes(cases, prices, calendar, cfg=FROZEN, delay=0):
             t = evaluate_trade(bars[k:k + 140], day, full, calendar[-1], cfg)
             end = t["exit_day"] if t["exit_day"] is not None else t["deadline"]
             broken = bool(((jump > day) & (jump <= end)).any())
-            rows.append((r.Index, t["mature"] and t["raw"] != "missing_entry" and not broken, t["raw"] != "target", *t["first"], t["net"], t["held_drop"], end))
+            known = t["mature"] and t["raw"] != "missing_entry" and not broken
+            rows.append((r.Index, known, t["raw"] != "target", *t["first"], t["net"], t["held_drop"], end if known else t["deadline"]))
     o = pd.DataFrame(rows, columns=["i", "known", "failed", "first10", "first15", "first20", "net", "held_drop", "exit_day"]).set_index("i")
     return cases.join(o)
 
@@ -65,21 +67,31 @@ def lower_bound(successes, n, confidence=.95):
     return 0. if successes <= 0 else float(beta.ppf(1 - confidence, successes, n - successes + 1))
 
 
+def worst_case(cases):
+    """Unknown outcomes against us: a failure for the frozen rule, a success for the rest."""
+    known, mine = cases["known"].astype(bool), cases["filter"].astype(bool)
+    return cases.assign(filter=mine, failed=np.where(known, cases["failed"].astype(bool), mine))
+
+
 def verdict(cases):
-    """The two primary answers of the protocol: True, False, or None when there is too little data."""
-    known = cases[cases["known"].astype(bool)].astype({"failed": bool, "filter": bool})
-    mine = known[known["filter"]]
+    """The primary answers of the protocol: True, False, or None when there is too little data. Every candidate takes part in the order of
+    purchases; unknown outcomes count as in worst_case(). goal_met assumes that consecutive trades are independent; goal_by_episode does not."""
+    full = worst_case(cases)
+    mine = full[full["filter"]]
     if mine.empty:
-        return {"cases": 0, "filter_works": None, "goal_met": None}
+        return {"cases": 0, "filter_works": None, "goal_met": None, "goal_by_episode": None}
     s, trades = failure_summary(mine), one_at_a_time(mine)
     wins = int((~trades["failed"]).sum())
-    out = {"cases": len(mine), "companies": s["companies"], "episodes": s["episodes"], "hit": 1 - s["rate"], "hit_ci": [1 - s["ci"][1], 1 - s["ci"][0]],
-           "trades": len(trades), "trades_failed": len(trades) - wins, "trade_lower": lower_bound(wins, len(trades)), "difference": None, "filter_works": None, "goal_met": None}
-    if (~known["filter"]).any():
-        out["difference"] = rate_difference(known, known["filter"])
+    out = {"cases": len(mine), "unknown": int((~cases["known"].astype(bool))[full["filter"]].sum()), "companies": s["companies"], "episodes": s["episodes"],
+           "hit": 1 - s["rate"], "hit_ci": [1 - s["ci"][1], 1 - s["ci"][0]], "failed_episodes": s["failed_episodes"], "episode_failure_upper": s["upper_episode"],
+           "trades": len(trades), "trades_failed": len(trades) - wins, "trade_lower": lower_bound(wins, len(trades)),
+           "difference": None, "filter_works": None, "goal_met": None, "goal_by_episode": None}
+    if (~full["filter"]).any():
+        out["difference"] = rate_difference(full, full["filter"])
     if len(mine) >= MIN_CASES and s["episodes"] >= MIN_EPISODES:
         out["filter_works"] = None if out["difference"] is None else bool(out["difference"][1][1] < 0)
         out["goal_met"] = bool(out["hit_ci"][0] > GOAL and out["trade_lower"] >= GOAL)
+        out["goal_by_episode"] = bool(s["upper_episode"] <= 1 - GOAL)
     return out
 
 

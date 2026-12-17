@@ -10,7 +10,7 @@ from entry_study import actual_price_factor
 from fundamental_study import panel
 from portfolio.engine import simulate
 from sim import HERE
-from validation.holdout import FROZEN, FROZEN_ID, GOAL, candidates, lower_bound, missing_bankruptcies, outcomes, verdict
+from validation.holdout import FROZEN, FROZEN_ID, GOAL, candidates, lower_bound, missing_bankruptcies, outcomes, verdict, worst_case
 from validation.metrics import failure_summary, one_at_a_time, without_year
 from validation.splits import complete_sessions
 
@@ -34,7 +34,7 @@ def load(sample):
             facts = pd.concat([pd.read_parquet(D / "fundamentals.parquet"), facts], ignore_index=True)
     raw = raw[[c for c in raw if not str(c[1]).startswith("^")]]
     raw = raw.loc[raw["Close"]["SPY"].notna()].sort_index(axis=1)
-    scores = panel(facts, raw)[["ticker", "date", "rank", "mc"]].dropna(subset=["rank"])
+    scores = panel(facts, raw, hindsight=False)[["ticker", "date", "rank", "mc"]].dropna(subset=["rank"])
     close = raw["Close"].astype(float)
     factor = raw["Adj Close"].astype(float) / close
     p = {f: raw[f].astype(float) * factor for f in ("Open", "High", "Low", "Close")} | {"Volume": raw["Volume"].astype(float), "Traded": close * actual_price_factor(raw["Stock Splits"])}
@@ -53,14 +53,16 @@ def spy_return(spy, rows):
 
 
 def section(title, cases, days, stocks, spy):
-    known = cases[cases["known"].astype(bool)].astype({"failed": bool, "filter": bool})
-    v, mine = verdict(cases), known[known["filter"]]
+    full, v = worst_case(cases), verdict(cases)  # every candidate, unknown outcomes against the rule
+    known = full[full["known"].astype(bool)]
+    mine = known[known["filter"]]
     say = {True: "igen", False: "nem", None: "nem dönthető el"}
     L = [f"## {title}", "", f"{num(len(days))} jeles nap; a szűrt cégek {cases[cases['filter'].astype(bool)]['day'].nunique()} napon adtak vételt ({pct(cases[cases['filter'].astype(bool)]['day'].nunique() / len(days))}). "
-         f"Ismeretlen kimenet: {int((~cases['known'].astype(bool)).sum())}.", ""]
+         f"Ismeretlen kimenet: {int((~cases['known'].astype(bool)).sum())}, ebből a befagyasztott szabálynál {v.get('unknown', 0)}. Az ítéletben ezek a szabály ellen számítanak (nála bukó, a többinél siker), és a határidőig lekötik a pénzt; az alábbi esettáblában nem szerepelnek.", ""]
     if mine.empty:
         return L + ["Egy eset sem ment át a befagyasztott szűrőn.", ""], v
-    L += [f"**Működik-e a 3 éves szűrő?** {say[v['filter_works']]}. **Teljesül-e a 90%-os cél?** {say[v['goal_met']]}.", "",
+    L += [f"**Működik-e a 3 éves szűrő?** {say[v['filter_works']]}. **Teljesül-e a 90%-os cél?** {say[v['goal_met']]}, ha az egymás utáni ügyletek függetlenek; e feltevés nélkül, epizódszinten: {say[v['goal_by_episode']]}.", "",
+          f"Bukós epizód a befagyasztott szabálynál: {v['failed_episodes']} / {v['episodes']}; a bukós epizódok arányának egzakt, egyoldali 95%-os felső korlátja {pct(v['episode_failure_upper'])}. Ugyanazon válság esetei és ügyletei összefüggnek, ezért bukó nélkül a bootstrap 100–100%-os határa önmagában nem bizonyíték.", "",
           "| Csoport | Eset | Cég | Epizód | Elérte a célt | 95%-os határ | −10 / −15 / −20% előbb* | Átlagos nettó | SPY ugyanakkor |", "|---|---|---|---|---|---|---|---|---|"]
     for name, z in (("befagyasztott szabály", mine), ("eredeti szűrő (3 éves szabály nélkül)", known), ("többi", known[~known["filter"]]), ("befagyasztott szabály, 2020 nélkül", without_year(mine)), ("többi, 2020 nélkül", without_year(known[~known["filter"]]))):
         if z.empty:
@@ -74,12 +76,12 @@ def section(title, cases, days, stocks, spy):
         L += ["", f"A sikertelen arány különbsége (szabály mínusz többi): **{pts(d)} pont ({pts(lo)} – {pts(hi)})**."]
     q = lambda x: " / ".join(pct(x.quantile(k)) for k in (0, .05, .25, .5))
     L += ["", f"Eloszlás a befagyasztott szabálynál, legrosszabb / 5% / 25% / medián: nettó eredmény {q(mine['net'])}; közbenső esés {q(mine['held_drop'])}.", "",
-          "**Egyszerre egy cég**", "", "| Szabály | Ügylet | Bukó | Célárelérés alsó korlátja | Átlagos nettó | SPY ugyanakkor | A számla legnagyobb visszaesése |", "|---|---|---|---|---|---|---|"]
-    full = stocks.index.union(pd.bdate_range(stocks.index[-1] + pd.Timedelta(days=1), periods=200))
-    for name, z in (("befagyasztott szabály", mine), ("eredeti szűrő", known)):
+          "**Egyszerre egy cég**", "", "| Szabály | Ügylet | Bukó (az ismeretlennel együtt) | Célárelérés alsó korlátja | Átlagos nettó | SPY ugyanakkor | A számla legnagyobb visszaesése |", "|---|---|---|---|---|---|---|"]
+    calendar = stocks.index.union(pd.bdate_range(stocks.index[-1] + pd.Timedelta(days=1), periods=200))
+    for name, z in (("befagyasztott szabály", full[full["filter"]]), ("eredeti szűrő", full.assign(failed=full["failed"] | ~full["known"].astype(bool)))):
         t = one_at_a_time(z)
         signals = {day: g.sort_values(["rank", "ticker"], ascending=[False, True])["ticker"].tolist() for day, g in z.groupby("day")}
-        book = simulate(signals, {k: stocks.xs(k, axis=1, level=1) for k in z["ticker"].unique()}, full, stocks.index[-1], 2009., replace(FROZEN, max_positions=1))
+        book = simulate(signals, {k: stocks.xs(k, axis=1, level=1) for k in z["ticker"].unique()}, calendar, stocks.index[-1], 2009., replace(FROZEN, max_positions=1))
         wins = int((~t["failed"]).sum())
         L.append(f"| {name} | {len(t)} | {len(t) - wins} | {pct(lower_bound(wins, len(t)))} | {pct(t['net'].mean())} | {pct(np.nanmean(spy_return(spy, t)))} | {pct(book['max_drawdown'])} |")
     bad = mine[mine["failed"]].groupby("ticker").agg(n=("day", "size"), first=("day", "min"), net=("net", "mean"))
@@ -94,7 +96,7 @@ def stress(cases, stocks):
     for name, cfg, delay in (("alap", FROZEN, 0), ("0,5% csúszás vételkor és lejáratkor", replace(FROZEN, slippage=.005), 0), ("kétszeres díj", replace(FROZEN, fee_rate=.009, minimum_fee=14.), 0),
                              ("1%-os teljesülési tolerancia", replace(FROZEN, fill_tolerance=.01), 0), ("egy nappal későbbi belépés", FROZEN, 1)):
         o = outcomes(base, stocks, stocks.index, cfg, delay)
-        o = o[o["known"].astype(bool)].astype({"failed": bool})
+        o = worst_case(o)
         s, t = failure_summary(o), one_at_a_time(o)
         L.append(f"| {name} | {pct(1 - s['rate'])} | {pct(1 - s['ci'][1])} – {pct(1 - s['ci'][0])} | {pct(o['net'].mean())} | {int(t['failed'].sum())} / {len(t)} |")
     known = mine[mine["known"].astype(bool)]
