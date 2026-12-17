@@ -37,6 +37,13 @@ class Splits(unittest.TestCase):
         with self.assertRaises(ValueError):
             next(walk_forward(self.days[:1], pd.DatetimeIndex([pd.NaT]), 2015))
 
+    def test_window_reaching_holdout_is_left_out(self):
+        days = pd.DatetimeIndex(["2026-06-16", "2026-06-17", "2026-12-17"])
+        end = pd.DatetimeIndex(["2026-12-17", "2026-12-18", "2027-06-18"])  # the second one ends exactly on the first holdout day
+        _, _, _, test = next(walk_forward(days, end, 2026))
+        self.assertEqual(test.tolist(), [True, False, False])
+        self.assertEqual(list(walk_forward(days[1:], end[1:], 2026)), [])
+
     def test_episodes(self):
         d = pd.to_datetime(["2020-03-20", "2020-03-02", "2020-04-19", "2020-05-20", "2020-03-02"])  # gaps 18, 30, 31 days
         self.assertEqual(episodes(d).tolist(), [1, 1, 1, 2, 1])
@@ -78,6 +85,9 @@ class Metrics(unittest.TestCase):
         c = pd.DataFrame({"day": d, "ticker": list("ABCD"), "rank": [.7, .9, 1, .8], "failed": [True, False, True, False],
                           "exit_day": pd.to_datetime(["2022-02-01", "2022-01-10", "2022-01-06", "2022-01-12"])})
         self.assertEqual(one_at_a_time(c)["ticker"].tolist(), ["B", "D"])
+        c["rank"] = .9
+        for order in (c, c.iloc[::-1]):  # a tie is decided by ticker, not by input order
+            self.assertEqual(one_at_a_time(order)["ticker"].tolist(), ["A"])
 
 
 if __name__ == "__main__":

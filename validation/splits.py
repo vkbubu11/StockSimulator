@@ -26,7 +26,8 @@ def episodes(days, gap=30):
 
 def walk_forward(days, deadlines, first_year, calibration_years=2):
     """Yield (year, train, calibration, test) masks. A training or calibration case is kept only if its whole outcome
-    window (deadline) ended before the next block starts, so no outcome overlaps a later block.
+    window (deadline) ended before the next block starts, so no outcome overlaps a later block. Test cases whose window
+    reaches HOLDOUT_START are left out for the same reason.
     Test windows do overlap each other: use episodes() for their uncertainty."""
     d, end = pd.DatetimeIndex(days), pd.DatetimeIndex(deadlines)
     if d.hasnans or end.hasnans or (end <= d).any():
@@ -35,6 +36,6 @@ def walk_forward(days, deadlines, first_year, calibration_years=2):
         raise ValueError("Holdout days must not be used for development")
     for year in range(first_year, d.year.max() + 1):
         test_start, cal_start = pd.Timestamp(year, 1, 1), pd.Timestamp(year - calibration_years, 1, 1)
-        test = d.year == year
+        test = (d.year == year) & (end < HOLDOUT_START)
         if test.any():
             yield year, (d < cal_start) & (end < cal_start), (d >= cal_start) & (d < test_start) & (end < test_start), test

@@ -40,7 +40,14 @@ A lista első cége minden jeles napon, amikor szabad a pénz (2013–2026). A f
 | 3 éves szűrő | 19 | 0 | 14,6% | 10,0% | 0 / 14 |
 | teljes nagy és erős lista | 26 | 4 | 31,8% | 3,8% | 4 / 21 |
 
-Hibás árugrás miatt ismeretlen, kihagyott eset: 0 (2013–2026) és 0 (1998–2012).
+**Kihagyott esetek**
+
+| Ok | 1998–2012 | 2013–2026 |
+|---|---|---|
+| még nem érett | 0 | 157 |
+| hiányzó belépési nap | 0 | 0 |
+| hibás árugrás | 0 | 0 |
+| összes vizsgált eset | 24 252 | 5 467 |
 
 ## Amit ez nem bizonyít
 

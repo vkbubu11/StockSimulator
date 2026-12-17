@@ -39,11 +39,11 @@ def without_year(cases, year=2020):
 
 
 def one_at_a_time(cases):
-    """The trades of a person holding one company: the first of the list when the money is free, next decision on or after the exit day."""
+    """The trades of a person holding one company: the first of the list (ties by ticker, as in strategy.selection) when the money is free, next decision on or after the exit day."""
     rows, free = [], None
     for day, g in cases.groupby("day"):
         if free is None or day >= free:
-            best = g.loc[g["rank"].idxmax()]
+            best = g.sort_values(["rank", "ticker"], ascending=[False, True]).iloc[0]
             rows.append(best)
             free = best["exit_day"]
     return cases.iloc[:0] if not rows else type(cases)(rows).astype({"failed": bool})
