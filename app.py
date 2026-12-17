@@ -111,13 +111,56 @@ def screener():
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def market_now():
-    from entry_study import fear_signal
+def market_data(expected):
     from sim import yf_download
     raw = yf_download(["SPY", "^VIX"], period="2y")["Close"]
     spy, vix = raw["SPY"].dropna(), raw["^VIX"].dropna()
-    return {"date": str(spy.index[-1].date()), "fear": bool(fear_signal(spy, vix).iloc[-1]),
-            "vix": float(vix.asof(spy.index[-1]))}  # same day as the signal: the VIX already has a value before the US open
+    return spy, vix
+
+
+def market_now():
+    from strategy.dashboard import last_close
+    from strategy.config import StrategyConfig
+    expected = last_close(pd.Timestamp.now(tz="UTC"), TRADING_DAY)
+    try:
+        spy, vix = market_data(expected)
+        value = float(vix.get(expected, np.nan)) if expected in spy.index else np.nan
+    except (OSError, KeyError, ValueError, IndexError, RuntimeError):
+        value = np.nan
+    if not np.isfinite(value) or value <= 0:
+        value = np.nan
+    return dict(date=str(expected.date()), vix=value, fear=value >= StrategyConfig().min_vix)
+
+
+@st.cache_data(show_spinner="A kiválasztott stratégia visszamérése…", max_entries=32)
+def selected_sample(cfg, history_time, scores_time, registry_time):
+    from strategy.dashboard import sample
+    scores = pd.read_parquet(HERE / "data" / "fund_scores.parquet")
+    return sample(hist_data(history_time), scores, spac_set(), cfg)
+
+
+def show_sample(cfg):
+    from entry_study import HIST_FILE
+    files = [HIST_FILE, HERE / "data" / "fund_scores.parquet", HERE / "data" / "nasdaq.csv"]
+    if cfg.ranking == "probability":
+        st.info("A modell szerinti sorrendhez nincs történeti rangsor. A találati arány nem becsülhető.")
+        return
+    if not all(f.exists() for f in files):
+        st.info("Hiányos történeti adatok. A választott szűréshez nincs igazolt találati arány.")
+        return
+    r = selected_sample(cfg, *(f.stat().st_mtime_ns for f in files))
+    if not r or not r["cases"]:
+        st.info("A szűrőkkel nincs kiértékelhető múltbeli választás.")
+        return
+    st.markdown(f"**Napi első helyezett · {r['start']} – {r['end']}** · {r['cases']} eset, "
+                f"{r['companies']} cég, {r['episodes']} piaci epizód, {r['unknown']} ismeretlen kimenet.")
+    lo, hi = r["ci"]
+    interval = f"95%-os epizód-bootstrap intervallum {1-hi:.1%}–{1-lo:.1%}" if hi > lo else "a mintából nem becsülhető stabil intervallum"
+    st.write(f"Célárat elérte {1-r['rate']:.1%} ({interval}). Átlagos nettó hozam {r['net']:+.2%}, "
+             f"legnagyobb közbenső esés {r['drop']:.1%}.")
+    st.caption(f"A legalább egy sikertelen választást tartalmazó epizódok arányának egyoldali 95%-os felső "
+               f"határa {r['upper_episode']:.1%}. A napok átfednek. A minta nem igazol 90%-os jövőbeli esélyt. "
+               "A számítás másnapi nyitóárral és a mentett részvénykörrel készült, túlélési torzítás lehetséges.")
 
 
 def spac_set():
@@ -263,16 +306,14 @@ def plus5():
     sig, nos = cell(gain, T), cell(gain, T, "no_signal")
     for x in (sig, nos):  # net of commissions at the chosen trade size
         x["net"], x["net_hit"] = net_result(x["strat_q"], amount), net_result([gain], amount)
-    st.subheader(f"+{gain:.0%} / legfeljebb {STOP_NAMES[T]}")
-    why = f"VIX {m['vix']:.1f} (jel: ≥ {VIX_FEAR})"
-    if m["fear"]:
-        st.success(f"**Van beszállási jel** ({m['date']}): {why}. Jelzéses napokon a visszamérésben a +{gain:.0%} "
-                   f"**{sig['hit']:.1%}**-ban teljesült {STOP_NAMES[T]} alatt (2023 óta {sig['hit_2023']:.1%}); az átlagos nettó "
-                   f"eredmény ügyletenként, {amount:,.0f} USD-vel, díjakkal **{sig['net']:+.2%}**.")
-    else:
-        st.warning(f"**Most nincs beszállási jel** ({m['date']}): {why}. Jel nélküli napokon a +{gain:.0%} {nos['hit']:.1%}-ban "
-                   f"teljesült, az átlagos nettó eredmény ügyletenként díjakkal {nos['net']:+.2%}. "
-                   f"A jel évente átlag kb. {study['fear_days_per_year']:.0f} napon van, csoportosan (piaci esések idején).")
+    from strategy.execution import net_return
+    cfg = replace(selection_config(how, vol, liq, min_price, top, by_fund),
+                  target_basis="gross", target_gain=gain, horizon_unit="trading_days", horizon=T, amount=amount)
+    st.subheader(f"{how} · bruttó +{gain:.0%} · nettó {net_return(gain, cfg):+.2%} · {T} kereskedési nap")
+    st.caption(f"Zárás {m['date']} · VIX {m['vix']:.1f} · küszöb {cfg.min_vix:g}. "
+               "A 126 kereskedési nap eltérhet hat naptári hónaptól.")
+    show_sample(cfg)
+    st.caption("Az alábbi célár- és limitár-összehasonlítás a teljes csoportot vizsgálja, cégszűrés nélkül.")
 
     with st.expander("Melyik célár és kiszállási idő a legjobb? (jelzéses napok, díjakkal)", expanded=True):
         nets = pd.DataFrame({STOP_NAMES[t]: [net_result(cell(g, t)["strat_q"], amount) for g in GAINS] for t in STOPS},
@@ -311,38 +352,44 @@ def plus5():
                        "limitárral vett papírok jellemzően tovább esnek, ezért az olcsóbb vétel nem javít az eredményen.")
 
     def show_candidates():
+        if not np.isfinite(m["vix"]):
+            st.warning("Nincs vételi jel. Hiányzik a legutóbbi lezárt nap SPY- vagy VIX-adata.")
+            return
         if not SCAN_FILE.exists():
             st.info("Hiányzik az előszűrés. Részvénykereső → Előszűrés frissítése.")
             return
         scan = joblib.load(SCAN_FILE)
         h = min(x for x in (21, 63, 126) if x >= T)  # prescreen horizons: nearest at or beyond the exit day
         gcol = f"g{round(gain * 100)}"
-        t = scan["table"]
-        if "dv20" not in t:
-            st.info("Az előszűrésből hiányzik a napi forgalom: Részvénykereső → Előszűrés frissítése.")
+        t = scan.get("table")
+        if not isinstance(t, pd.DataFrame) or not {"ticker", "price", "rv63", "h", "dv20", gcol}.issubset(t):
+            st.warning("Hiányos előszűrés. Nincs vételi jel.")
             return
-        if scan["date"] != m["date"] or (how == ONE and scan.get("lag") != 756):
-            st.warning(f"Eltérő dátum vagy hároméves bázis. Előszűrés: {scan['date']}, piac: {m['date']}. "
+        if not scan.get("closed_session") or scan.get("date") != m["date"] or (how == ONE and scan.get("lag") != 756):
+            st.warning(f"Nem igazolt zárás, eltérő dátum vagy hároméves bázis. Előszűrés: {scan.get('date', 'hiányzik')}, piac: {m['date']}. "
                        "Részvénykereső → Előszűrés frissítése.")
             return
         t = t.loc[t["h"] == h].copy()
+        if t.ticker.isna().any() or t.ticker.duplicated().any():
+            st.warning("Hibás előszűrés. Nincs vételi jel.")
+            return
         spec = load_weights().get("final_prob", {}).get("touch")
         t["p"] = [float(final_prob(p, None, h, rv, spec)) for p, rv in zip(t[gcol], t["rv63"])] if spec else t[gcol]
-        cfg = selection_config(how, vol, liq, min_price, top, by_fund)
         t, reasons = display_selection(t, m["vix"], cfg)
         show_exclusions(reasons)
         n_spac, n_weak = (reasons == "spac").sum(), (reasons == "company").sum()
         if t.empty:
             st.info("Nincs a feltételeknek megfelelő részvény.")
             return
-        if not m["fear"]:
+        if m["vix"] < cfg.min_vix:
             st.dataframe(t[["ticker", "price", "rv63", "dv20", "fund", "mc", "ret3y", "p"]],
                          hide_index=True, use_container_width=True)
             return
+        st.success(f"Beszállási jel · {m['date']} · első helyezett {t.ticker.iloc[0]}")
         if how == BIG and len(t) < 5:
             st.warning("Ötnél kevesebb nagy és erős cég felel meg. Egyetlen veszteség is sokat számíthat.")
         t["loss"], t["net"] = similar_stocks(t["rv63"], t["fund"], t["mc"], gain, T, amount)
-        st.caption(f"{len(t)} részvény a {scan['tickers']} NASDAQ-részvény előszűréséből ({scan['date']} záróárakkal; "
+        st.caption(f"{len(t)} részvény a {scan.get('tickers', len(t))} NASDAQ-részvény előszűréséből ({scan['date']} záróárakkal; "
                    f"{n_spac} SPAC és a cégszűrővel {n_weak} cég kiszűrve); frissítés: Részvénykereső → Előszűrés frissítése.")
         links = "?detail=" + t["ticker"] + f"&amount={amount}&gain={gain}&days={T}"
         sell = f"Eladási megbízás (+{gain:.0%})"
@@ -369,7 +416,9 @@ def plus5():
                                     f"Modell-esély ({STOP_NAMES[h]})": st.column_config.NumberColumn(format="percent")})
 
     show_candidates()
-    rescue_help(m, gain)
+    if np.isfinite(m["vix"]):
+        rescue_help(m, gain)
+    st.subheader("Összehasonlító adatok a teljes csoportra")
     fund_caption(gain, how)
     rows = [(f"Elérte a +{gain:.0%}-ot", "hit", "{:.1%}"), ("…2023 óta", "hit_2023", "{:.1%}"), ("Átlagos eredmény ügyletenként, díjak nélkül", "result", "{:+.2%}"),
             (f"Átlagos nettó eredmény, {amount:,.0f} USD, díjakkal", "net", "{:+.2%}"), (f"Nettó nyereség, ha eléri a +{gain:.0%}-ot", "net_hit", "{:+.2%}"),
@@ -445,7 +494,7 @@ def hist_data(mtime):
     c = c[c["SPY"].notna()]  # days only the VIX index has (stock holidays)
     raw = raw.loc[c.index]
     # min_periods: a stock's own missing days (halts, late listing) do not blank the whole window, as in the study
-    return (raw, np.log(c).diff().rolling(63, min_periods=60).std() * np.sqrt(252), (c * raw["Volume"]).rolling(20, min_periods=18).median(),
+    return (raw, np.log(c.where(c > 0)).diff().rolling(63, min_periods=60).std() * np.sqrt(252), (c * raw["Volume"]).rolling(20, min_periods=18).median(),
             actual_price_factor(raw["Stock Splits"]))
 
 

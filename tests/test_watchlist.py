@@ -21,13 +21,13 @@ class WatchlistTests(unittest.TestCase):
         self.market = dict(vix=23.8, date="2026-01-05", fear=False)
         self.env = dict(st=st, pd=pd, np=np, replace=replace, select_snapshot=select_snapshot,
                         market_now=lambda: self.market, load_weights=lambda: {}, spac_set=set,
-                        rescue_help=MagicMock(), fund_caption=MagicMock())
+                        show_sample=MagicMock(), rescue_help=MagicMock(), fund_caption=MagicMock())
         tree = ast.parse((Path(__file__).parents[1] / "app.py").read_text(encoding="utf-8"))
         funcs = {"plus5", "selection_config", "display_selection", "show_exclusions"}
         tree.body = [n for n in tree.body if getattr(n, "name", "") in funcs or
                      (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in ("FILTERS", "FILTER_HELP", "STOP_NAMES"))]
         exec(compile(tree, "app.py", "exec"), self.env)
-        self.scan = dict(date=self.market["date"], lag=756, tickers=1, table=pd.DataFrame([
+        self.scan = dict(closed_session=True, date=self.market["date"], lag=756, tickers=1, table=pd.DataFrame([
             dict(ticker="ABC", price=10, dv20=2e6, rv63=.9, fund=.9, mc=3e9, ret3y=-.1, h=126, g10=.8)]))
 
     def render(self):
@@ -63,3 +63,18 @@ class WatchlistTests(unittest.TestCase):
         self.env["similar_stocks"] = lambda *args: ([0.], [0.])
         self.render()
         self.assertIn("Vételi limitár", self.st.dataframe.call_args.args[0])
+
+    def test_intraday_scan_never_signals(self):
+        self.market.update(fear=True, vix=26.)
+        self.scan.pop("closed_session")
+        self.render()
+        self.st.success.assert_not_called()
+        self.assertIn("Nem igazolt", self.st.warning.call_args.args[0])
+
+    def test_no_vix(self):
+        self.market.update(fear=False, vix=np.nan)
+        with patch.object(pd.DataFrame, "style"), patch("scan.SCAN_FILE") as path:
+            self.env["plus5"]()
+            path.exists.assert_not_called()
+        self.st.success.assert_not_called()
+        self.env["rescue_help"].assert_not_called()
