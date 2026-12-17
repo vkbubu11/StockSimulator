@@ -27,8 +27,8 @@ def group(cases):
 def group_rate(past, new, prior=20.):
     """Frequency of success in the same company group, pulled towards the wide group by `prior` pseudo-cases per group (cases weighted by day)."""
     w, y, g = day_weight(past), ~past["failed"].to_numpy(bool), group(past)
-    base = float((w * y).sum() / w.sum())
     scale = len(w) / w.sum()  # weights back to the scale of cases
+    base = float(((w * y).sum() * scale + 1) / (len(w) + 2))  # never exactly 0 or 1
     rate = {k: ((w * y)[g == k].sum() * scale + prior * base) / (w[g == k].sum() * scale + prior) for k in (0, 1, 2)}
     return np.array([rate[k] for k in group(new)])
 
@@ -42,9 +42,11 @@ def logistic(train, calibration, new):
 
 
 def choose_threshold(past, p, goal=.95, grid=(.8, .85, .9, .925, .95, .975), min_days=20):
-    """Lowest threshold whose earlier daily picks reached the target at least `goal` of the time; without evidence for any: 1 (buy nothing)."""
+    """Lowest threshold whose earlier daily picks reached the target at least `goal` of the time; without evidence for any: None (buy nothing).
+    past holds every earlier candidate: a pick with an unknown outcome is no evidence, but it is not replaced by the second best either."""
     for t in grid:
         picks = day_picks(past, p, t)
+        picks = picks[picks["known"]]
         if len(picks) >= min_days and (~picks["failed"]).mean() >= goal:
             return t
-    return 1.
+    return None

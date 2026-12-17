@@ -11,6 +11,7 @@ from risk.competing import first_passage
 from sim import HERE, MKT_TENORS, daily_variance, load_weights, tfm_curve
 from strategy.config import StrategyConfig
 from strategy.execution import target_multiple
+from validation.splits import HOLDOUT_START
 
 D = HERE / "data"
 
@@ -28,9 +29,9 @@ def reach(task):
 
 
 def main():
-    d = pd.read_parquet(D / "downside_cases.parquet", columns=["day", "ticker", "known", "signal", "strong"])
-    d = d[d["known"] & d["signal"]]
-    wide = d[~d["strong"]].sample(frac=1, random_state=0).groupby("day").head(10)
+    d = pd.read_parquet(D / "downside_cases.parquet", columns=["day", "ticker", "deadline", "known", "signal", "strong"])
+    d = d[d["signal"] & (d["deadline"] < HOLDOUT_START)]  # strong candidates also without a known outcome
+    wide = d[~d["strong"] & d["known"]].sample(frac=1, random_state=0).groupby("day").head(10)
     d = pd.concat([d[d["strong"]], wide]).sort_values(["day", "ticker"]).reset_index(drop=True)
     P, macro, W = pd.read_parquet(D / "prices_all.parquet"), pd.read_parquet(D / "macro.parquet"), load_weights()
     P = P[P["Close"]["SPY"].notna()]

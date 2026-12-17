@@ -35,16 +35,21 @@ def reliability(p, reached, edges=(0, .8, .85, .9, .95, 1.0001)):
 
 
 def day_picks(cases, p, threshold):
-    """The one company to buy on each day: highest probability (ties: fundamental rank, then ticker), nothing below the threshold."""
+    """The one company to buy on each day: highest probability (ties: fundamental rank, then ticker), nothing below the threshold.
+    threshold None = buying is not allowed. Pass every candidate of the day, also those whose outcome later proved unknown."""
+    if threshold is None:
+        return cases.iloc[:0].assign(p=0.)
     d = cases.assign(p=np.asarray(p, float))
     d = d[d["p"] >= threshold].sort_values(["day", "p", "rank", "ticker"], ascending=[True, False, False, True])
     return d.groupby("day").head(1)
 
 
 def judge(picks, signal_days):
-    """One row of the threshold table for day_picks(), which must see every candidate of the day. signal_days = all days with a
-    signal, also those without any candidate. Picks whose outcome is unknown are only counted."""
-    out = {"coverage": picks["day"].nunique() / signal_days, "unknown": int((~picks["known"]).sum())}
+    """One row of the threshold table for day_picks(). signal_days = every day with a signal in the period, whatever happened later and
+    also without any candidate; a pick on another day is an error. Picks whose outcome is unknown are only counted."""
+    if not picks["day"].isin(signal_days).all():
+        raise ValueError("Pick outside the evaluated signal days")
+    out = {"coverage": picks["day"].nunique() / len(signal_days), "unknown": int((~picks["known"]).sum())}
     picks = picks[picks["known"]]
     if picks.empty:
         return out

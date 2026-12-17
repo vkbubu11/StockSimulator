@@ -43,17 +43,37 @@ class Choice(unittest.TestCase):
 
     def test_unknown_outcome_is_counted_not_judged(self):
         d = cases(4).assign(day=pd.to_datetime(["2022-01-03", "2022-01-04", "2022-01-05", "2022-01-06"]), failed=[False, True, False, False], known=[True, True, True, False])
-        r = judge(day_picks(d, [.9] * 4, .5), 8)
+        days = pd.bdate_range("2022-01-03", periods=8)
+        r = judge(day_picks(d, [.9] * 4, .5), days)
         self.assertEqual((r["coverage"], r["unknown"], r["days"]), (.5, 1, 3))
         self.assertAlmostEqual(r["hit"], 2 / 3)
-        self.assertEqual(judge(d.iloc[:0].assign(p=0.), 8)["coverage"], 0)
+        two = judge(day_picks(d.iloc[2:], [.9] * 2, .5), days[2:4])  # one known, one unknown
+        self.assertEqual((two["coverage"], two["unknown"], two["days"]), (1, 1, 1))
+        with self.assertRaises(ValueError):
+            judge(day_picks(d, [.9] * 4, .5), days[:2])
 
     def test_threshold_needs_evidence(self):
         d = cases(30).assign(day=pd.bdate_range("2022-01-03", periods=30), failed=False)
         p = pd.Series(.92, d.index)
         self.assertEqual(choose_threshold(d, p), .8)
-        self.assertEqual(choose_threshold(d.iloc[:19], p[:19]), 1)  # too few days: buy nothing
-        self.assertEqual(choose_threshold(d.assign(failed=[True] * 5 + [False] * 25), p), 1)
+        self.assertIsNone(choose_threshold(d.iloc[:19], p[:19]))  # too few days: buy nothing
+        self.assertIsNone(choose_threshold(d.assign(failed=[True] * 5 + [False] * 25), p))
+
+    def test_no_permission_means_no_purchase_even_at_certainty(self):
+        one = cases(1).assign(failed=False)
+        p = group_rate(one, one)
+        self.assertLess(p[0], 1)
+        self.assertTrue(day_picks(one, [1.], choose_threshold(one, p)).empty)
+        self.assertEqual(judge(day_picks(one, [1.], None), pd.DatetimeIndex(one["day"])), {"coverage": 0, "unknown": 0})
+
+    def test_unknown_best_is_not_replaced_by_the_second(self):
+        days = pd.bdate_range("2022-01-03", periods=25).repeat(2)
+        d = cases(50).assign(day=days, ticker=["A", "B"] * 25, failed=[False, True] * 25, known=[False, True] * 25)
+        p = pd.Series([.99, .9] * 25, d.index)
+        self.assertIsNone(choose_threshold(d, p))  # 25 unknown picks are no evidence
+        self.assertEqual(set(day_picks(d, p, .8)["ticker"]), {"A"})
+        good = d.assign(failed=False, known=[i % 10 != 0 for i in range(50)])
+        self.assertEqual(choose_threshold(good, p), .8)
 
 
 class Ranking(unittest.TestCase):
@@ -62,7 +82,7 @@ class Ranking(unittest.TestCase):
         p = group_rate(past, new)
         self.assertTrue(p[0] < p[1] < p[2] < 1)
         few = group_rate(past[~past["strong"]], new)  # no experience with strong companies: the wide frequency
-        np.testing.assert_allclose(few, few[0])
+        np.testing.assert_allclose(few, few[0], atol=.005)
 
     def test_logistic_learns_from_its_own_blocks_only(self):
         a, b, new = cases(seed=1), cases(seed=2), cases(50, seed=3)
