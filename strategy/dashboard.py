@@ -39,15 +39,16 @@ def first_picks(history, scores, spacs, cfg):
         vix = close.at[day, "^VIX"]
         if pd.isna(vix) or vix < cfg.min_vix:
             continue
-        names = stocks[rv.loc[day, stocks].ge(cfg.min_volatility).fillna(False)]
+        # row first, then columns: .loc[day, names] would copy the whole history for every day
+        names = stocks[rv.loc[day][stocks].ge(cfg.min_volatility).fillna(False)]
         if names.empty:
             continue
         recent = scores[(scores.date <= day) & (scores.date > day - pd.Timedelta(days=40))]
         funds = recent.sort_values("date").drop_duplicates("ticker", keep="last").set_index("ticker").reindex(names)
         frame = pd.DataFrame(dict(ticker=names, fund=funds["rank"], mc=funds.mc,
-                                  price=close.loc[day, names] * factor.loc[day, names],
-                                  dv20=dv.loc[day, names], rv63=rv.loc[day, names],
-                                  ret3y=returns.loc[day, names]))
+                                  price=close.loc[day][names] * factor.loc[day][names],
+                                  dv20=dv.loc[day][names], rv63=rv.loc[day][names],
+                                  ret3y=returns.loc[day][names]))
         picks, _ = select_snapshot(frame, vix, spacs, cfg)
         if picks.empty:
             continue
