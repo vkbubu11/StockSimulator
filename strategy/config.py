@@ -27,6 +27,8 @@ class StrategyConfig:
     min_fund_rank: float = 0.7
     min_market_cap: float = 2_000_000_000.0
     exclude_spacs: bool = True
+    require_not_above_3y: bool = True
+    max_positions: int = 1
     ranking: str = "fund_then_probability"
     top_n: int = 25
 
@@ -52,7 +54,7 @@ class StrategyConfig:
         for name, options in allowed.items():
             if getattr(self, name) not in options:
                 raise ValueError(name)
-        for name in ("target_gain", "amount", "horizon", "top_n"):
+        for name in ("target_gain", "amount", "horizon", "top_n", "max_positions"):
             if getattr(self, name) <= 0:
                 raise ValueError(name)
         for name in ("fee_rate", "fill_tolerance", "slippage"):
