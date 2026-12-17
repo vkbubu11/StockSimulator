@@ -1,27 +1,71 @@
-"""Minden volatilitású papír napi esetei 1998–2026 (jeles napok mind, a többi nap minden ötödik): többféle célár és futamidő -> data/universe_cases.parquet"""
-import sys
+"""Build the signal audit and a separate 126-session compatibility export."""
+import argparse
+import json
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parents[1]))
-import numpy as np, pandas as pd
-from numpy.lib.stride_tricks import sliding_window_view as sw
-from entry_study import FILL_TOL
-from sim import HERE
-D = HERE / "data"; A, B = pd.read_parquet(D / "prices_9813.parquet"), pd.read_parquet(D / "prices_all.parquet"); vix = pd.read_parquet(D / "macro.parquet")["^VIX"]; q = pd.read_parquet(D / "fund_scores.parquet"); Q = dict(tuple(q.sort_values("date").groupby("ticker")))
-nq = pd.read_csv(D / "nasdaq.csv", keep_default_na=False); spac = set(nq.loc[nq["Name"].str.contains("Acquisition|Merger Corp", case=False), "Symbol"]); TM, parts = 252, []
-days = vix.index; pick = pd.Series((vix >= 24.5).to_numpy() | (np.arange(len(days)) % 5 == 0), days)
-for era, P, lo, hi in (("old", A, "1998-06-01", "2012-12-31"), ("new", B, "2013-01-01", "2026-12-31")):
-    for tk in [t for t in P["Close"].columns if not t.startswith("^") and t not in ("SPY", "IWM") and t not in spac]:
-        x = pd.DataFrame({f: P[f][tk].astype(float) for f in ("Open", "High", "Low", "Close", "Volume")}).dropna(); x = x[(x > 0).all(axis=1)]; n = len(x) - 127
-        if n <= 63 or (x.Close.pct_change() > 9).any(): continue
-        o, h, l, c = (x[f].to_numpy() for f in ("Open", "High", "Low", "Close")); rv = (np.log(x.Close).diff().rolling(63).std() * np.sqrt(252)).to_numpy()[:n]; dv = (x.Close * x.Volume).rolling(20).median().to_numpy()[:n]
-        i = np.where((rv > .05) & (dv >= 1e6) & (x.index[:n] >= lo) & (x.index[:n] <= hi) & pick.reindex(x.index[:n]).fillna(False).to_numpy(bool))[0]
-        if not len(i): continue
-        pad = lambda z: np.r_[z, np.full(TM, np.nan)]; b = i + 1; e = o[b]; H, Cw = np.nan_to_num(sw(pad(h), TM)[b], nan=-1), sw(pad(c), TM)[b]; out = {"day": x.index[i], "ticker": tk, "rv": rv[i], "dv": dv[i], "mae": np.nanmin(sw(pad(l), TM)[b][:, :126], 1) / e - 1}
-        hh = pd.Series(c).rolling(252, min_periods=100).max().to_numpy()[i]; out["dd"] = c[i] / hh - 1
-        for g in (.05, .1, .15, .2, .3): hit = H >= (e * (1 + g) * (1 + FILL_TOL))[:, None]; out[f"f{int(g*100)}"] = np.where(hit.any(1), hit.argmax(1) + 1, 999)
-        for T in (21, 63, 126, 252): out[f"e{T}"] = Cw[:, T - 1] / e - 1
-        z = pd.DataFrame(out)
-        if era == "new" and tk in Q: z = pd.merge_asof(z.astype({"day": "datetime64[ns]"}), Q[tk][["date", "rank"]].astype({"date": "datetime64[ns]"}), left_on="day", right_on="date", tolerance=pd.Timedelta(days=40)).drop(columns="date")
-        else: z["rank"] = np.nan
-        f = z.select_dtypes("float64").columns; z[f] = z[f].astype("float32"); parts.append(z.astype({"day": "datetime64[ns]"}))
-d = pd.concat(parts, ignore_index=True); d["vix"] = vix.reindex(d.day).to_numpy("float32"); d["ticker"] = d.ticker.astype("category"); d.to_parquet(D / "universe_cases.parquet"); print(d.shape, d.ticker.nunique(), (d.vix >= 24.5).mean())
+import sys
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from data_pipeline.universe import FIELDS, cases, read_events, summary
+from strategy.config import StrategyConfig
+
+
+def build(folder, *, price_proxy=False):
+    events = {} if price_proxy else read_events(folder / "membership.csv")
+    vix = pd.read_parquet(folder / "macro.parquet")["^VIX"].sort_index()
+    ranks = pd.read_parquet(folder / "fund_scores.parquet")
+    scores = dict(tuple(ranks.groupby("ticker", observed=True)))
+    cfg = StrategyConfig()
+    pick = (vix >= cfg.min_vix) | (np.arange(len(vix)) % 5 == 0)
+    parts = []
+    symbols = set()
+    for source, start, end in (("prices_9813", "1998-06-01", "2012-12-31"),
+                               ("prices_all", "2013-01-01", vix.index.max())):
+        prices = pd.read_parquet(folder / (source + ".parquet"))
+        coverage = prices["Close"].notna().mean(axis=1)
+        last = coverage[coverage > 0.5].last_valid_index()
+        if last is None:
+            raise ValueError(f"No majority close in {source}")
+        calendar = pick.loc[prices.index.min():last]
+        signals = calendar & (calendar.index >= start) & (calendar.index <= end)
+        for ticker in prices["Close"].columns:
+            if ticker.startswith("^") or ticker in ("SPY", "IWM"):
+                continue
+            symbols.add(ticker)
+            bars = pd.DataFrame({field: prices[field, ticker] for field in FIELDS})
+            rows = cases(ticker, bars, signals, events.get(ticker), scores.get(ticker),
+                         tolerance=cfg.fill_tolerance)
+            if not rows.empty:
+                parts.append(rows)
+    if not parts:
+        raise ValueError("No candidate signals")
+    audit = pd.concat(parts, ignore_index=True)
+    audit["ticker"] = audit.ticker.astype("category")
+    audit["vix"] = vix.reindex(audit.day).values
+    audit["eligible"] = price_proxy | audit.membership.eq("member")
+    selected = audit.loc[audit.eligible]
+    complete = selected.loc[selected.e126.notna()]
+    report = {
+        "mode": "price_proxy" if price_proxy else "historical",
+        "all_candidates": summary(audit),
+        "eligible": summary(selected),
+        "symbols_without_price_columns": sorted(set(events) - symbols),
+        "complete_126": len(complete),
+    }
+    prefix = "proxy_" if price_proxy else ""
+    audit.to_parquet(folder / (prefix + "universe_audit.parquet"), index=False)
+    complete.to_parquet(folder / (prefix + "universe_cases.parquet"), index=False)
+    text = json.dumps(report, indent=2)
+    (folder / (prefix + "universe_report.json")).write_text(text, encoding="utf-8")
+    print(text)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=ROOT / "data")
+    parser.add_argument("--price-proxy", action="store_true")
+    args = parser.parse_args()
+    build(args.data, price_proxy=args.price_proxy)
