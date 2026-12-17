@@ -4,7 +4,7 @@ Készíti: `python research/downside_cases.py`, majd `python research/competing_
 
 ## Mért gyakoriságok
 
-Aalen–Johansen-becslés. A még nem lezárult esetek az utolsó megfigyelt napjukig számítanak (cenzorálás), a lezárult, esemény nélküliek az „egyik sem” oszlopba kerülnek. Az első négy arány összege mindig 100%.
+Aalen–Johansen-becslés. A még nyitott vagy hibás árugrás miatt megszakadt esetek az utolsó megbízható napjukig számítanak (cenzorálás), a hiányzó belépésűek kimaradnak; a lezárult, esemény nélküliek az „egyik sem” oszlopba kerülnek. Az első négy arány összege mindig 100%.
 
 | Csoport | Eset (ebből nyitott) | Célár előbb | −20% előbb | Azonos nap, nem tudni | Egyik sem | Célár bármikor | Célár 21 / 63 napon belül | Medián nap a célig |
 |---|---|---|---|---|---|---|---|---|

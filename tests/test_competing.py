@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from risk.competing import AMBIGUOUS, LOSS, NONE, TARGET, cumulative_incidence, first_passage
+from risk.competing import AMBIGUOUS, LOSS, NONE, TARGET, cumulative_incidence, first_passage, observe
 from strategy.config import StrategyConfig
 from strategy.execution import target_multiple
 
@@ -28,6 +28,26 @@ class FirstPassage(unittest.TestCase):
         self.assertEqual(event.tolist(), [TARGET, LOSS, LOSS])
         self.assertEqual(time.tolist(), [3, 3, 1])
         self.assertEqual(hit.tolist(), [3, 0, 2])  # the last one still reaches the target after the fall
+
+
+class Observation(unittest.TestCase):
+    """Rows: decision day, entry day, ...; the window is ten sessions long but only these are known yet (an immature case)."""
+    flat = [100., 101, 99, 100]
+
+    def test_missing_entry_is_never_at_risk(self):
+        self.assertEqual(observe([self.flat, [np.nan] * 4, [100, 130, 99, 120]], 10, 1.1), (NONE, 0, 0, 0))
+        self.assertEqual(observe([self.flat], 10, 1.1), (NONE, 0, 0, 0))
+
+    def test_price_error_censors_before_it(self):
+        jump = [1500., 1600, 1400, 1500]
+        self.assertEqual(observe([self.flat] * 3 + [jump], 10, 1.1), (NONE, 2, 0, 2))
+        self.assertEqual(observe([self.flat] * 3 + [[np.nan] * 4, jump], 10, 1.1), (NONE, 3, 0, 3))  # also across a gap
+        self.assertEqual(observe([self.flat, jump], 10, 1.1), (NONE, 0, 0, 0))
+
+    def test_earlier_event_is_kept(self):
+        jump, hit, fall = [1500., 1600, 1400, 1500], [100., 112, 99, 111], [100., 101, 75, 80]
+        self.assertEqual(observe([self.flat, self.flat, hit, jump], 10, 1.1), (TARGET, 2, 2, 2))
+        self.assertEqual(observe([self.flat, self.flat, fall, jump], 10, 1.1), (LOSS, 2, 0, 2))  # the jump is no target hit either
 
 
 class Incidence(unittest.TestCase):

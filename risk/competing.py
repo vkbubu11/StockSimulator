@@ -2,7 +2,7 @@
 
 Incomplete paths: a case whose window is not over yet is censored at its last observed session; it counts as at risk until then.
 A case whose window ended without an event stays event-free to the horizon. A delisting before any event counts as a loss (cautious).
-A session without prices is no touch and does not stop the clock."""
+A session without prices is no touch and does not stop the clock. A price error censors the case, a missing entry never enters the risk set."""
 import numpy as np
 import pandas as pd
 
@@ -26,6 +26,22 @@ def first_passage(high, low, target, loss, open_=None):
         t, s = np.broadcast_to(target, (len(high), 1))[i, 0], np.broadcast_to(loss, (len(high), 1))[i, 0]
         event[i] = np.select([o >= t, o <= s], [TARGET, LOSS], AMBIGUOUS)
     return event, np.where(event == NONE, 0, np.minimum(tu, td) + 1), np.where(tu == n, 0, tu + 1)
+
+
+def observe(prices, sessions, target_multiple, loss=.2):
+    """One case from its Open, High, Low, Close rows on consecutive exchange sessions; row 0 is the decision day, NaN = no prices.
+    Returns (event, time, target_time, observed). A close more than ten times the last known one is a data error: the case is
+    observed only until the session before it, and an earlier event is kept. observed = 0 without a price on the entry day."""
+    p = np.asarray(prices, float)[:sessions + 1]
+    if len(p) < 2 or not p[1, 0] > 0:
+        return NONE, 0, 0, 0
+    known = pd.Series(p[:, 3]).ffill().to_numpy()
+    broken = np.flatnonzero(p[1:, 3] > 10 * known[:-1])
+    w = p[1:broken[0] + 1] if len(broken) else p[1:]
+    if not len(w):
+        return NONE, 0, 0, 0
+    event, time, hit = (int(v[0]) for v in first_passage(w[:, 1], w[:, 2], w[0, 0] * target_multiple, w[0, 0] * (1 - loss) * (1 + 1e-12), w[:, 0]))
+    return event, time if event != NONE else len(w), hit, len(w)
 
 
 def cumulative_incidence(time, event, horizon):

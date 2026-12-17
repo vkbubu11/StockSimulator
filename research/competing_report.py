@@ -34,9 +34,9 @@ def simulate(task):
 
 
 def curves(z):
-    t = np.where(z["mature"] & (z["event"] == NONE), H, z["event_time"])
+    t = np.where(z["complete"] & (z["event"] == NONE), H, z["event_time"])
     first = cumulative_incidence(t, z["event"], H)
-    raw = cumulative_incidence(np.where(z["target_time"] > 0, z["target_time"], np.where(z["mature"], H, z["observed"])), np.where(z["target_time"] > 0, TARGET, NONE), H)
+    raw = cumulative_incidence(np.where(z["target_time"] > 0, z["target_time"], np.where(z["complete"], H, z["observed"])), np.where(z["target_time"] > 0, TARGET, NONE), H)
     return first, raw["target"]
 
 
@@ -62,10 +62,10 @@ def brier_difference(y, a, b, day, reps=4000):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     everything = pd.read_parquet(D / "downside_cases.parquet")
-    done, everything = everything[everything["known"]], everything[everything["known"] | (~everything["mature"] & (everything["observed"] > 0))]
+    done, everything = everything[everything["known"]], everything[everything["observed"] > 0]
     pct = lambda v: f"{100 * v:.1f}%".replace(".", ",")
     L = ["# Célár vagy 20%-os esés: melyik jön előbb?", "", "Készíti: `python research/downside_cases.py`, majd `python research/competing_report.py`. Definíciók: [docs/metrics.md](../docs/metrics.md). Célár: nettó +10%, 6 naptári hónap.", "",
-         "## Mért gyakoriságok", "", "Aalen–Johansen-becslés. A még nem lezárult esetek az utolsó megfigyelt napjukig számítanak (cenzorálás), a lezárult, esemény nélküliek az „egyik sem” oszlopba kerülnek. Az első négy arány összege mindig 100%.", "",
+         "## Mért gyakoriságok", "", "Aalen–Johansen-becslés. A még nyitott vagy hibás árugrás miatt megszakadt esetek az utolsó megbízható napjukig számítanak (cenzorálás), a hiányzó belépésűek kimaradnak; a lezárult, esemény nélküliek az „egyik sem” oszlopba kerülnek. Az első négy arány összege mindig 100%.", "",
          "| Csoport | Eset (ebből nyitott) | Célár előbb | −20% előbb | Azonos nap, nem tudni | Egyik sem | Célár bármikor | Célár 21 / 63 napon belül | Medián nap a célig |", "|---|---|---|---|---|---|---|---|---|"]
     s, g, f = everything["signal"], everything["strong"], everything["ret3y"] <= 0
     for name, m in (("széles kör, jeles napok", s), ("nagy és erős, jeles napok", s & g), ("nagy és erős + 3 éves szűrő, jeles napok", s & g & f), ("nagy és erős + 3 éves szűrő, 2021–2026", s & g & f & (everything["day"] >= "2021")),
@@ -73,7 +73,7 @@ def main():
         z = everything[m]
         first, raw = curves(z)
         e = first.iloc[-1]
-        L.append(f"| {name} | " + f"{len(z):,} ({int((~z['mature']).sum()):,}) | ".replace(",", " ") + " | ".join(pct(e[k]) for k in ("target", "loss", "ambiguous", "none"))
+        L.append(f"| {name} | " + f"{len(z):,} ({int((~z['complete']).sum()):,}) | ".replace(",", " ") + " | ".join(pct(e[k]) for k in ("target", "loss", "ambiguous", "none"))
                  + f" | {pct(raw.iloc[-1])} | {pct(raw.iloc[21])} / {pct(raw.iloc[63])} | {int((raw >= raw.iloc[-1] / 2).idxmax())} |")
     L += ["", "A „Célár bármikor” a nyers célárelérés: akkor is siker, ha a papír közben 20%-ot esett. A „Célár előbb” csak az esés nélküli utat számolja.", ""]
 
