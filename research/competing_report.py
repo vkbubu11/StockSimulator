@@ -61,8 +61,8 @@ def brier_difference(y, a, b, day, reps=4000):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    done, pending = (pd.read_parquet(D / f"downside_{k}.parquet") for k in ("cases", "pending"))
-    everything = pd.concat([done, pending], ignore_index=True)
+    everything = pd.read_parquet(D / "downside_cases.parquet")
+    done, everything = everything[everything["known"]], everything[everything["known"] | (~everything["mature"] & (everything["observed"] > 0))]
     pct = lambda v: f"{100 * v:.1f}%".replace(".", ",")
     L = ["# Célár vagy 20%-os esés: melyik jön előbb?", "", "Készíti: `python research/downside_cases.py`, majd `python research/competing_report.py`. Definíciók: [docs/metrics.md](../docs/metrics.md). Célár: nettó +10%, 6 naptári hónap.", "",
          "## Mért gyakoriságok", "", "Aalen–Johansen-becslés. A még nem lezárult esetek az utolsó megfigyelt napjukig számítanak (cenzorálás), a lezárult, esemény nélküliek az „egyik sem” oszlopba kerülnek. Az első négy arány összege mindig 100%.", "",

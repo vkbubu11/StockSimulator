@@ -8,10 +8,10 @@ Aalen–Johansen-becslés. A még nem lezárult esetek az utolsó megfigyelt nap
 
 | Csoport | Eset (ebből nyitott) | Célár előbb | −20% előbb | Azonos nap, nem tudni | Egyik sem | Célár bármikor | Célár 21 / 63 napon belül | Medián nap a célig |
 |---|---|---|---|---|---|---|---|---|
-| széles kör, jeles napok | 138 100 (5 176) | 76,4% | 22,7% | 0,0% | 0,9% | 87,8% | 62,3% / 81,1% | 10 |
-| nagy és erős, jeles napok | 5 441 (180) | 86,1% | 13,3% | 0,0% | 0,7% | 93,9% | 69,3% / 88,3% | 10 |
-| nagy és erős + 3 éves szűrő, jeles napok | 1 324 (9) | 87,3% | 12,6% | 0,0% | 0,2% | 99,3% | 73,0% / 93,9% | 9 |
-| nagy és erős + 3 éves szűrő, 2021–2026 | 202 (9) | 88,9% | 11,1% | 0,0% | 0,0% | 99,5% | 68,1% / 87,9% | 12 |
+| széles kör, jeles napok | 137 615 (4 691) | 76,4% | 22,7% | 0,0% | 0,9% | 87,8% | 62,3% / 81,1% | 10 |
+| nagy és erős, jeles napok | 5 418 (157) | 86,1% | 13,3% | 0,0% | 0,7% | 93,9% | 69,3% / 88,3% | 10 |
+| nagy és erős + 3 éves szűrő, jeles napok | 1 323 (8) | 87,3% | 12,6% | 0,0% | 0,2% | 99,3% | 73,0% / 93,9% | 9 |
+| nagy és erős + 3 éves szűrő, 2021–2026 | 201 (8) | 88,9% | 11,1% | 0,0% | 0,0% | 99,5% | 68,1% / 87,9% | 12 |
 | nagy és erős, jel nélkül | 1 255 (406) | 64,7% | 34,9% | 0,0% | 0,3% | 80,7% | 52,1% / 72,2% | 12 |
 
 A „Célár bármikor” a nyers célárelérés: akkor is siker, ha a papír közben 20%-ot esett. A „Célár előbb” csak az esés nélküli utat számolja.
