@@ -30,7 +30,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_distinct_strategies(self):
         cfg = StrategyConfig()
-        variants = [cfg, replace(cfg, target_basis="gross"),
+        variants = [cfg, replace(cfg, require_not_above_3y=False), replace(cfg, max_positions=2), replace(cfg, target_basis="gross"),
                     replace(cfg, horizon_unit="trading_days", horizon=126),
                     replace(cfg, minimum_fee=0), replace(cfg, top_n=5)]
         self.assertEqual(len({c.strategy_id for c in variants}), len(variants))
@@ -39,7 +39,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(StrategyConfig(minimum_fee=7).strategy_id, StrategyConfig().strategy_id)
 
     def test_invalid_inputs(self):
-        for key, value in [("version", 2), ("horizon", True), ("target_gain", 0),
+        for key, value in [("max_positions", 0), ("require_not_above_3y", 1), ("version", 2), ("horizon", True), ("target_gain", 0),
                            ("fee_rate", 1), ("amount", -1), ("min_price", float("nan")),
                            ("min_fund_rank", 1.1), ("target_basis", "unknown")]:
             with self.subTest(key=key), self.assertRaises(ValueError):
