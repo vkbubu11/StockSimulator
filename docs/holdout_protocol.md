@@ -34,11 +34,11 @@ A NASDAQ-cégek 2013–2026-os eredményeit a fejlesztés közben láttuk, és a
 
 ## Ismeretlen kimenetek
 
-Ismeretlen az eset, ha a belépés napján nincs ár, vagy a kiszállás előtt hibás (10-szeres) árugrás van. **A vételi sorrend minden jelöltből készül; az ismeretlen első helyére nem lép a második.** Az elsődleges válaszokban az ismeretlen eset a szabály ellen számít: a befagyasztott szabálynál bukó, a többinél siker, és a határidőig leköti a pénzt. Az ismert esetek arányát külön közöljük.
+Ismeretlen az eset, ha a belépés napján nincs ár, vagy a kiszállás előtt hibás (10-szeres) árugrás van. **A vételi sorrend minden jelöltből készül; az ismeretlen első helyére nem lép a második.** Az elsődleges válaszokban az ismeretlen eset a szabály ellen számít: a befagyasztott szabálynál bukó, a többinél siker, és a határidőig leköti a pénzt. Az ismert esetek arányát külön közöljük. Ismeretlen esetnek nincs nettó hozama, ezért az átlagokba nem kerül be.
 
 ## Másodlagos eredmények
 
-A B minta ugyanezekkel a számokkal, ítélet nélkül. Mindkét mintára: lefedettség, −10 / −15 / −20% előbb, a nettó eredmény és a közbenső esés eloszlása, 2020 nélküli számok, a számla legnagyobb visszaesése (`portfolio.engine`), és a piaci referencia: az SPY hozama ugyanazokban az ablakokban.
+A B minta ugyanezekkel a számokkal, ítélet nélkül. Mindkét mintára: lefedettség, −10 / −15 / −20% előbb, a nettó eredmény és a közbenső esés eloszlása, 2020 nélküli számok, a számla legnagyobb záróértékes visszaesése ugyanazokkal az ügyletekkel (minden pénz egy cégben, újrabefektetve; ha bármelyik ügylet kimenete ismeretlen, „nem számítható”), és a piaci referencia: az SPY hozama ugyanazokban az ablakokban.
 
 ## Stresszteszt
 

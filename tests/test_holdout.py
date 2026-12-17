@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from fundamental_study import panel
+from research import holdout_run
 from validation.holdout import FROZEN, FROZEN_ID, candidates, lower_bound, missing_bankruptcies, outcomes, verdict, worst_case
 
 DAYS = pd.bdate_range("2019-01-01", periods=1100)
@@ -86,6 +87,42 @@ class Score(unittest.TestCase):
         pd.testing.assert_frame_equal(before(clean), before(broken))
         self.assertEqual(set(broken[broken["date"] >= DAYS[900]]["ticker"]), {"X", "Z"})
         self.assertNotIn("Y", set(panel(facts, jump)["ticker"]))  # the original procedure of the 2013-2026 study
+
+
+class Report(unittest.TestCase):
+    """The account must contain exactly the trades of the statistics."""
+    def setUp(self):
+        n = len(DAYS)
+        rise = np.where(np.arange(n) < 805, 50., 60.)
+        self.stocks = market(A=rise, B=rise)
+        self.spy = market(SPY=np.full(n, 300.)).xs("SPY", axis=1, level=1)
+        self.cases = pd.DataFrame({"ticker": ["A", "B"], "rank": [.9, .8], "ret3y": -.1, "day": DAYS[800], "filter": True})
+
+    def row(self, stocks):
+        text, v = holdout_run.section("x", outcomes(self.cases, stocks, DAYS), DAYS[[800]], stocks, self.spy)
+        return next(x for x in text[text.index("**Egyszerre egy cég**"):] if x.startswith("| befagyasztott")).split(" | "), v
+
+    def test_missing_entry_is_not_replaced_in_the_account(self):
+        self.stocks.loc[DAYS[801], (slice(None), "A")] = np.nan
+        cells, v = self.row(self.stocks)
+        self.assertEqual((cells[1], cells[2]), ("1", "1"))  # A was chosen and counts as a failure
+        self.assertEqual((cells[4], cells[6].strip(" |")), ("–", "nem számítható"))
+        self.assertEqual((v["trades"], v["trades_failed"]), (1, 1))
+
+    def test_price_error_has_no_net_return(self):
+        for k in ("Open", "High", "Low", "Close"):
+            self.stocks[k, "A"] = np.where(np.arange(len(DAYS)) < 803, 1, 30) * self.stocks[k, "A"]
+        o = outcomes(self.cases, self.stocks, DAYS).set_index("ticker")
+        self.assertFalse(o.loc["A", "known"])
+        self.assertTrue(np.isnan(o.loc["A", "net"]))
+        self.assertEqual(self.row(self.stocks)[0][4], "–")
+
+    def test_known_trade_gives_its_own_drawdown(self):
+        self.stocks.loc[DAYS[803], ("Close", "A")] *= .5
+        self.stocks.loc[DAYS[803], ("Low", "A")] *= .5
+        cells, _ = self.row(self.stocks)
+        self.assertEqual((cells[1], cells[2], cells[4]), ("1", "0", "10,0%"))
+        self.assertGreater(float(cells[6].strip(" |%").replace(",", ".")), 45)
 
 
 class Verdict(unittest.TestCase):

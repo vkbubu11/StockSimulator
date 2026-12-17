@@ -57,7 +57,7 @@ def outcomes(cases, prices, calendar, cfg=FROZEN, delay=0):
             end = t["exit_day"] if t["exit_day"] is not None else t["deadline"]
             broken = bool(((jump > day) & (jump <= end)).any())
             known = t["mature"] and t["raw"] != "missing_entry" and not broken
-            rows.append((r.Index, known, t["raw"] != "target", *t["first"], t["net"], t["held_drop"], end if known else t["deadline"]))
+            rows.append((r.Index, known, t["raw"] != "target", *t["first"], t["net"] if known else np.nan, t["held_drop"] if known else np.nan, end if known else t["deadline"]))
     o = pd.DataFrame(rows, columns=["i", "known", "failed", "first10", "first15", "first20", "net", "held_drop", "exit_day"]).set_index("i")
     return cases.join(o)
 

@@ -8,7 +8,6 @@ import numpy as np
 import pandas as pd
 from entry_study import actual_price_factor
 from fundamental_study import panel
-from portfolio.engine import simulate
 from sim import HERE
 from validation.holdout import FROZEN, FROZEN_ID, GOAL, candidates, lower_bound, missing_bankruptcies, outcomes, verdict, worst_case
 from validation.metrics import failure_summary, one_at_a_time, without_year
@@ -52,6 +51,22 @@ def spy_return(spy, rows):
     return spy["Close"].reindex(rows["exit_day"]).to_numpy() / spy["Open"].to_numpy()[i] - 1
 
 
+def drawdown(trades, stocks):
+    """A számla legnagyobb záróértékes visszaesése pontosan ezekkel az ügyletekkel: minden pénz egy cégben, a nyereség újrabefektetve.
+    None, ha bármelyik ügylet kimenete ismeretlen: más cég soha nem lép a helyére."""
+    if not trades["known"].astype(bool).all():
+        return None
+    money = peak = 1.
+    worst, paid = 0., 1 + max(FROZEN.fee_rate, FROZEN.minimum_fee / FROZEN.amount)  # 1 USD of shares costs this much
+    for r in trades.sort_values("day").itertuples():
+        x = stocks.xs(r.ticker, axis=1, level=1).loc[r.day:r.exit_day].iloc[1:]
+        for value in [*(money * x["Close"].iloc[:-1].dropna() / x["Open"].iloc[0] / paid), money * (1 + r.net)]:
+            peak = max(peak, value)
+            worst = max(worst, 1 - value / peak)
+        money *= 1 + r.net
+    return worst
+
+
 def section(title, cases, days, stocks, spy):
     full, v = worst_case(cases), verdict(cases)  # every candidate, unknown outcomes against the rule
     known = full[full["known"].astype(bool)]
@@ -76,14 +91,12 @@ def section(title, cases, days, stocks, spy):
         L += ["", f"A sikertelen arány különbsége (szabály mínusz többi): **{pts(d)} pont ({pts(lo)} – {pts(hi)})**."]
     q = lambda x: " / ".join(pct(x.quantile(k)) for k in (0, .05, .25, .5))
     L += ["", f"Eloszlás a befagyasztott szabálynál, legrosszabb / 5% / 25% / medián: nettó eredmény {q(mine['net'])}; közbenső esés {q(mine['held_drop'])}.", "",
-          "**Egyszerre egy cég**", "", "| Szabály | Ügylet | Bukó (az ismeretlennel együtt) | Célárelérés alsó korlátja | Átlagos nettó | SPY ugyanakkor | A számla legnagyobb visszaesése |", "|---|---|---|---|---|---|---|"]
-    calendar = stocks.index.union(pd.bdate_range(stocks.index[-1] + pd.Timedelta(days=1), periods=200))
+          "**Egyszerre egy cég**", "", "| Szabály | Ügylet | Bukó (az ismeretlennel együtt) | Célárelérés alsó korlátja | Átlagos nettó (ismert) | SPY ugyanakkor (ismert) | A számla legnagyobb visszaesése |", "|---|---|---|---|---|---|---|"]
     for name, z in (("befagyasztott szabály", full[full["filter"]]), ("eredeti szűrő", full.assign(failed=full["failed"] | ~full["known"].astype(bool)))):
         t = one_at_a_time(z)
-        signals = {day: g.sort_values(["rank", "ticker"], ascending=[False, True])["ticker"].tolist() for day, g in z.groupby("day")}
-        book = simulate(signals, {k: stocks.xs(k, axis=1, level=1) for k in z["ticker"].unique()}, calendar, stocks.index[-1], 2009., replace(FROZEN, max_positions=1))
+        sure, fall = t[t["known"].astype(bool)], drawdown(t, stocks)  # an unknown result has no net return to average
         wins = int((~t["failed"]).sum())
-        L.append(f"| {name} | {len(t)} | {len(t) - wins} | {pct(lower_bound(wins, len(t)))} | {pct(t['net'].mean())} | {pct(np.nanmean(spy_return(spy, t)))} | {pct(book['max_drawdown'])} |")
+        L.append(f"| {name} | {len(t)} | {len(t) - wins} | {pct(lower_bound(wins, len(t)))} | {pct(sure['net'].mean()) if len(sure) else '–'} | {pct(np.nanmean(spy_return(spy, sure))) if len(sure) else '–'} | {'nem számítható' if fall is None else pct(fall)} |")
     bad = mine[mine["failed"]].groupby("ticker").agg(n=("day", "size"), first=("day", "min"), net=("net", "mean"))
     L += ["", "Nem érte el a célt: " + ("; ".join(f"{k} ({r.n} eset, először {r.first:%Y-%m-%d}, nettó {pct(r.net)})" for k, r in bad.iterrows()) if len(bad) else "egy eset sem") + ".", ""]
     return L, v
@@ -98,7 +111,7 @@ def stress(cases, stocks):
         o = outcomes(base, stocks, stocks.index, cfg, delay)
         o = worst_case(o)
         s, t = failure_summary(o), one_at_a_time(o)
-        L.append(f"| {name} | {pct(1 - s['rate'])} | {pct(1 - s['ci'][1])} – {pct(1 - s['ci'][0])} | {pct(o['net'].mean())} | {int(t['failed'].sum())} / {len(t)} |")
+        L.append(f"| {name} | {pct(1 - s['rate'])} | {pct(1 - s['ci'][1])} – {pct(1 - s['ci'][0])} | {pct(o.loc[o['known'].astype(bool), 'net'].mean())} | {int(t['failed'].sum())} / {len(t)} |")
     known = mine[mine["known"].astype(bool)]
     hit, net = missing_bankruptcies(known)
     return L + ["", f"**Hiányzó csődök:** ha az összes valódi eset {pct(hit)}-a látatlan, teljes veszteséggel járó csőd lenne, a célárelérés {pct(GOAL)} alá esne; {pct(net)} felett az átlagos nettó eredmény is negatív lenne.", ""]
