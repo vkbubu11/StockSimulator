@@ -1,0 +1,399 @@
+[
+ {
+  "name": "1 loss level, then target",
+  "bars": [
+   [
+    "2025-01-31",
+    100,
+    104,
+    97,
+    101
+   ],
+   [
+    "2025-02-03",
+    99,
+    100,
+    88,
+    92
+   ],
+   [
+    "2025-02-04",
+    93,
+    100,
+    91,
+    99
+   ],
+   [
+    "2025-02-05",
+    100,
+    112,
+    99,
+    111
+   ],
+   [
+    "2025-07-31",
+    100,
+    102,
+    98,
+    101
+   ]
+  ],
+  "market_end": "2025-12-31",
+  "last_day": "2025-07-31",
+  "expected": {
+   "raw": "target",
+   "mature": true,
+   "first": [
+    "loss_first",
+    "target_first",
+    "target_first"
+   ],
+   "drop": -0.12
+  }
+ },
+ {
+  "name": "2 gap up through the target",
+  "bars": [
+   [
+    "2025-01-31",
+    100,
+    104,
+    97,
+    101
+   ],
+   [
+    "2025-02-03",
+    115,
+    116,
+    79,
+    90
+   ],
+   [
+    "2025-07-31",
+    100,
+    102,
+    98,
+    101
+   ]
+  ],
+  "market_end": "2025-12-31",
+  "last_day": "2025-07-31",
+  "expected": {
+   "raw": "target",
+   "mature": true,
+   "first": [
+    "target_first",
+    "target_first",
+    "target_first"
+   ],
+   "drop": -0.21
+  }
+ },
+ {
+  "name": "3 gap down, target later that day",
+  "bars": [
+   [
+    "2025-01-31",
+    100,
+    104,
+    97,
+    101
+   ],
+   [
+    "2025-02-03",
+    78,
+    112,
+    77,
+    111
+   ],
+   [
+    "2025-07-31",
+    100,
+    102,
+    98,
+    101
+   ]
+  ],
+  "market_end": "2025-12-31",
+  "last_day": "2025-07-31",
+  "expected": {
+   "raw": "target",
+   "mature": true,
+   "first": [
+    "loss_first",
+    "loss_first",
+    "loss_first"
+   ],
+   "drop": -0.23
+  }
+ },
+ {
+  "name": "4 both on one day (tests/fixtures/ohlcv.csv of #1)",
+  "bars": [
+   [
+    "2025-01-31",
+    102,
+    104,
+    101,
+    103
+   ],
+   [
+    "2025-02-03",
+    103,
+    116,
+    80,
+    105
+   ],
+   [
+    "2025-07-31",
+    105,
+    106,
+    104,
+    105
+   ]
+  ],
+  "market_end": "2025-12-31",
+  "last_day": "2025-07-31",
+  "expected": {
+   "raw": "target",
+   "mature": true,
+   "first": [
+    "ambiguous",
+    "ambiguous",
+    "ambiguous"
+   ],
+   "drop": -0.216
+  }
+ },
+ {
+  "name": "5 both on the entry day",
+  "bars": [
+   [
+    "2025-01-31",
+    100,
+    112,
+    84,
+    100
+   ],
+   [
+    "2025-07-31",
+    100,
+    102,
+    98,
+    101
+   ]
+  ],
+  "market_end": "2025-12-31",
+  "last_day": "2025-07-31",
+  "expected": {
+   "raw": "target",
+   "mature": true,
+   "first": [
+    "ambiguous",
+    "ambiguous",
+    "target_first"
+   ],
+   "drop": -0.16
+  }
+ },
+ {
+  "name": "6 touches the target price, not the fill level",
+  "bars": [
+   [
+    "2025-01-31",
+    100,
+    104,
+    97,
+    101
+   ],
+   [
+    "2025-02-03",
+    101,
+    111.1,
+    100,
+    105
+   ],
+   [
+    "2025-07-31",
+    100,
+    102,
+    98,
+    101
+   ]
+  ],
+  "market_end": "2025-12-31",
+  "last_day": "2025-07-31",
+  "expected": {
+   "raw": "expired",
+   "mature": true,
+   "first": [
+    "neither",
+    "neither",
+    "neither"
+   ],
+   "drop": -0.03
+  }
+ },
+ {
+  "name": "7 filled on the last day",
+  "bars": [
+   [
+    "2025-01-31",
+    100,
+    104,
+    97,
+    101
+   ],
+   [
+    "2025-07-31",
+    105,
+    112,
+    104,
+    111
+   ]
+  ],
+  "market_end": "2025-12-31",
+  "last_day": "2025-07-31",
+  "expected": {
+   "raw": "target",
+   "mature": true,
+   "first": [
+    "target_first",
+    "target_first",
+    "target_first"
+   ],
+   "drop": -0.03
+  }
+ },
+ {
+  "name": "8 filled one day after the deadline",
+  "bars": [
+   [
+    "2025-01-31",
+    100,
+    104,
+    97,
+    101
+   ],
+   [
+    "2025-07-31",
+    100,
+    102,
+    98,
+    101
+   ],
+   [
+    "2025-08-01",
+    102,
+    113,
+    101,
+    112
+   ]
+  ],
+  "market_end": "2025-12-31",
+  "last_day": "2025-07-31",
+  "expected": {
+   "raw": "expired",
+   "mature": true,
+   "first": [
+    "neither",
+    "neither",
+    "neither"
+   ],
+   "drop": -0.03
+  }
+ },
+ {
+  "name": "9 data ends before the deadline",
+  "bars": [
+   [
+    "2025-01-31",
+    100,
+    104,
+    97,
+    101
+   ],
+   [
+    "2025-02-03",
+    100,
+    104,
+    97,
+    101
+   ]
+  ],
+  "market_end": "2025-02-03",
+  "last_day": "2025-07-31",
+  "expected": {
+   "raw": "open",
+   "mature": false,
+   "first": [
+    "neither",
+    "neither",
+    "neither"
+   ],
+   "drop": -0.03
+  }
+ },
+ {
+  "name": "10 filled, window not over yet",
+  "bars": [
+   [
+    "2025-01-31",
+    100,
+    104,
+    97,
+    101
+   ],
+   [
+    "2025-02-03",
+    101,
+    112,
+    100,
+    111
+   ]
+  ],
+  "market_end": "2025-02-03",
+  "last_day": "2025-07-31",
+  "expected": {
+   "raw": "target",
+   "mature": false,
+   "first": [
+    "target_first",
+    "target_first",
+    "target_first"
+   ],
+   "drop": -0.03
+  }
+ },
+ {
+  "name": "11 delisted",
+  "bars": [
+   [
+    "2025-01-31",
+    100,
+    104,
+    97,
+    101
+   ],
+   [
+    "2025-02-03",
+    60,
+    62,
+    40,
+    45
+   ]
+  ],
+  "market_end": "2025-12-31",
+  "last_day": "2025-07-31",
+  "expected": {
+   "raw": "delisted",
+   "mature": true,
+   "first": [
+    "loss_first",
+    "loss_first",
+    "loss_first"
+   ],
+   "drop": -0.6
+  }
+ }
+]
