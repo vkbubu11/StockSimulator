@@ -66,30 +66,41 @@ def cases(ticker, prices, signals, events=None, scores=None, *, tolerance=0.0025
                     terminal[j] = True
                     reason[j] = event.state
     stop = future(terminal, False)
-    available = future(valid.to_numpy(), False) & ~stop
-    observed = np.logical_and.accumulate(available, axis=1)
+    # Compare consecutive available closes, including jumps across a gap.
+    jumps = x.Close.div(x.Close.ffill().shift()).gt(10)
+    breaks = future(jumps.to_numpy(), False)
+    bars = future(valid.to_numpy(), False)
+    halted = np.logical_or.accumulate(stop | breaks, axis=1)
+    observed = bars & ~halted & bars[:, :1]
+    elapsed = np.minimum(len(days) - i - 1, 252)
     length = observed.sum(axis=1)
     out["sessions_observed"] = length
-    out["followup"] = [
-        "complete" if n == 252 else reason.get(k + 1 + n,
-        "pending" if k + 1 + n >= len(days) else "missing")
-        for k, n in zip(i, length)
-    ]
-    # A missing session may precede the formal delisting date.
+    out["mature_126"] = elapsed >= 126
+    out["price_break"] = breaks[:, :126].any(axis=1)
+    out["gap_126"] = (~bars[:, :126] & np.maximum.accumulate(
+        bars[:, :126][:, ::-1], axis=1)[:, ::-1]).any(axis=1) & bars[:, 0]
+    out["followup"] = np.select(
+        [elapsed == 0, ~bars[:, 0], stop.any(axis=1), breaks.any(axis=1),
+         elapsed < 252, ~bars[:, -1], length < 252],
+        ["pending", "missing_entry", "terminal", "price_break",
+         "pending", "missing", "gap"], default="complete")
+    for row in np.flatnonzero(stop.any(axis=1) & bars[:, 0]):
+        out.loc[row, "followup"] = reason[i[row] + 1 + stop[row].argmax()]
     out["terminal_126"] = [
         reason[k + 1 + row.argmax()] if row.any() else ""
         for k, row in zip(i, stop[:, :126])
     ]
     entry = future(x.Open)[:, 0]
     high = future(x.High)
-    out["mae"] = np.where(length >= 126, future(x.Low)[:, :126].min(axis=1) / entry - 1, np.nan)
+    out["mae"] = np.where(observed[:, :126].all(axis=1),
+                          future(x.Low)[:, :126].min(axis=1) / entry - 1, np.nan)
     for gain in (5, 10, 15, 20, 30):
         hit = observed & (high >= (entry * (1 + gain / 100) * (1 + tolerance))[:, None])
         out[f"f{gain}"] = np.where(hit.any(axis=1), hit.argmax(axis=1) + 1,
-                                  np.where(length == 252, 999, np.nan))
+                                  np.where(observed[:, -1], 999, np.nan))
     close = future(x.Close)
     for horizon in (21, 63, 126, 252):
-        out[f"e{horizon}"] = np.where(length >= horizon, close[:, horizon - 1] / entry - 1, np.nan)
+        out[f"e{horizon}"] = np.where(observed[:, horizon - 1], close[:, horizon - 1] / entry - 1, np.nan)
     return out
 
 
@@ -98,7 +109,10 @@ def summary(rows):
         "signals": len(rows),
         "membership": rows.membership.value_counts().to_dict(),
         "followup_252": rows.followup.value_counts().to_dict(),
-        "incomplete_126": int((rows.sessions_observed < 126).sum()),
-        "unknown_target10_126": int(((rows.sessions_observed < 126) & rows.f10.isna()).sum()),
+        "pending_126": int((~rows.mature_126).sum()),
+        "price_break_126": int(rows.price_break.sum()),
+        "gap_126": int(rows.gap_126.sum()),
+        "incomplete_126": int(rows.e126.isna().sum()),
+        "unknown_target10_126": int((rows.e126.isna() & rows.f10.isna()).sum()),
         "terminal_126": rows.terminal_126[rows.terminal_126 != ""].value_counts().to_dict(),
     }

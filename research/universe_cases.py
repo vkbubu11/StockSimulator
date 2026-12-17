@@ -25,7 +25,11 @@ def build(folder, *, price_proxy=False):
     for source, start, end in (("prices_9813", "1998-06-01", "2012-12-31"),
                                ("prices_all", "2013-01-01", vix.index.max())):
         prices = pd.read_parquet(folder / (source + ".parquet"))
-        calendar = pick.loc[prices.index.min():prices.index.max()]
+        coverage = prices["Close"].notna().mean(axis=1)
+        last = coverage[coverage > 0.5].last_valid_index()
+        if last is None:
+            raise ValueError(f"No majority close in {source}")
+        calendar = pick.loc[prices.index.min():last]
         signals = calendar & (calendar.index >= start) & (calendar.index <= end)
         for ticker in prices["Close"].columns:
             if ticker.startswith("^") or ticker in ("SPY", "IWM"):
@@ -43,7 +47,7 @@ def build(folder, *, price_proxy=False):
     audit["vix"] = vix.reindex(audit.day).values
     audit["eligible"] = price_proxy | audit.membership.eq("member")
     selected = audit.loc[audit.eligible]
-    complete = selected.loc[selected.sessions_observed >= 126]
+    complete = selected.loc[selected.e126.notna()]
     report = {
         "mode": "price_proxy" if price_proxy else "historical",
         "all_candidates": summary(audit),

@@ -23,12 +23,21 @@ A universe_audit.parquet az összes vizsgált jelöltet tartalmazza. Az eligible
 jelzi a tagságot. A mintavétel a régi kutatás szerinti VIX-jeles napokat
 és minden ötödik napot tartalmazza. Az f10 az első bruttó +10%-os teljesülés
 napja a 0,25%-os toleranciával. A 999 teljes 252 nap alatti elmaradást jelöl,
-a hiányzó érték rövidebb megfigyelést. Ha sessions_observed legalább 126,
-akkor a hiányzó f10 mellett is kizárható a 126 napon belüli találat.
-Hiányzó gyertya után nincs automatikus átlépés a következő ismert nyitóra.
+a hiányzó érték bizonytalan vagy rövidebb megfigyelést. A belépés nem
+tolódhat el. A belső adathiány (gap_126) nem érintés és nem hosszabbítja
+az időszakot. A következő ismert napon a megfigyelés folytatódik.
+A korábbi ismert záróhoz képest 900% feletti emelkedés napjától
+a kimenet ismeretlen, a korábbi találat megmarad. A price_break az első
+126 napot jelöli, a followup a 252 napot. A sessions_observed a ténylegesen
+megfigyelt napok száma. A naptár végét a többségi záróár-lefedettség adja.
+
+**Arányt csak érett esetekből számolj**, a korai nyertesekre is vonatkozik
+a mature_126 feltétel. A 126 napos találat f10 <= 126. Ha nincs találat
+és e126 is hiányzik, külön vizsgáld a kivezetést és az ismeretlen eseteket.
+A teljes piaci ablak elteltével is hiányozhat egy papír kimenete.
 
 A universe_report.json számszerűsíti a lefedettséget. A universe_cases.parquet
-csak a legalább 126 napig követhető tagokat adja át a régi kutatásoknak.
+csak a 126. napon érvényes záróárral rendelkező tagokat adja át a régi kutatásoknak.
 Ez a részhalmaz önmagában túlélési torzítást hordozhat. Értékeléshez az
 audit táblán külön közöld a hiányos és ismeretlen kimeneteket.
 
