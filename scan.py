@@ -28,7 +28,7 @@ def scan_ticker(args):
     tk, df, W, *curve = args  # curve: TimesFM volatility curve, if the backtest chose it
     try:
         close = df[tk].dropna()
-        if len(close) < 260 or close.iloc[-1] <= 0:
+        if len(close) < 260 or close.index[-1] != df.index[-1] or close.iloc[-1] <= 0:
             return None
         rets = np.log(df[[tk, "SPY"]]).diff()
         price, today = float(close.iloc[-1]), close.index[-1]
@@ -49,7 +49,7 @@ def scan_ticker(args):
         out = []
         for name, h in HORIZONS.items():
             m = hmax[:, h - 1] / price - 1  # best intraday gain reached within h days, per path
-            out.append([tk, price, float(np.log(close).diff().iloc[-63:].std() * np.sqrt(252)), h]
+            out.append([tk, price, float(rets[tk].rolling(63, min_periods=60).std().iloc[-1] * np.sqrt(252)), h]
                        + [float((m >= g).mean()) for g in GRID])
         return out
     except Exception:
@@ -59,7 +59,8 @@ def scan_ticker(args):
 def main(limit=None):
     W = load_weights()
     tickers = nasdaq_list()["Symbol"].tolist()[:limit]
-    raw = yf_download(tickers + ["SPY", *MKT_TENORS, "^IRX"], period="3y", actions=True)  # TimesFM needs 512 days of context
+    raw = yf_download(tickers + ["SPY", *MKT_TENORS, "^IRX"], period="5y", actions=True)  # TimesFM needs 512 days of context
+    raw = raw.loc[raw["Close"]["SPY"].notna()]
     try:
         curves = tfm_curves(raw, tickers, W)
     except Exception as e:  # TimesFM failing must not stop the scan: GARCH as before
@@ -71,8 +72,9 @@ def main(limit=None):
     with ProcessPoolExecutor(6) as ex:
         rows = [r for res in ex.map(scan_ticker, tasks, chunksize=8) if res for r in res]
     table = pd.DataFrame(rows, columns=["ticker", "price", "rv63", "h"] + [f"g{int(round(g * 100))}" for g in GRID])
-    table["dv20"] = table["ticker"].map((px * raw["Volume"]).iloc[-20:].median())  # median daily turnover, USD
-    table["ret3y"] = table["ticker"].map(px.ffill().iloc[-1] / px.iloc[:5].bfill().iloc[0] - 1)  # empty if not listed 3 years ago
+    table["dv20"] = table["ticker"].map((px * raw["Volume"]).rolling(20, min_periods=18).median().iloc[-1])  # median daily turnover, USD
+    from strategy.selection import three_year_return
+    table["ret3y"] = table["ticker"].map(three_year_return(px))  # empty if not listed 3 years ago
     one = table.drop_duplicates("ticker")
     universe = one.loc[(one["price"] >= MIN_PRICE) & (one["dv20"] >= MIN_DV), "ticker"]  # ranked as in fundamental_study.py
     try:
@@ -80,7 +82,7 @@ def main(limit=None):
         table["fund"], table["mc"] = table["ticker"].map(s["fund"]), table["ticker"].map(s["mc"])
     except Exception as e:  # no SEC data must not stop the scan
         print(f"Fundamentális pontszám kimaradt ({type(e).__name__}: {e}).")
-    joblib.dump({"date": str(px.index[-1].date()), "created": str(pd.Timestamp.now()), "table": table,
+    joblib.dump({"lag": 756, "date": str(px.index[-1].date()), "created": str(pd.Timestamp.now()), "table": table,
                  "tickers": int(table["ticker"].nunique())}, SCAN_FILE)
     print(f"{table['ticker'].nunique()} ticker szűrve, {px.index[-1].date()} záróárakkal -> {SCAN_FILE}")
 
