@@ -133,10 +133,17 @@ def market_now():
 
 
 @st.cache_data(show_spinner="A kiválasztott stratégia visszamérése…", max_entries=32)
-def selected_sample(cfg, history_time, scores_time, registry_time):
-    from strategy.dashboard import sample
+def selected_picks(cfg, history_time, scores_time, registry_time):
+    from strategy.dashboard import first_picks
     scores = pd.read_parquet(HERE / "data" / "fund_scores.parquet")
-    return sample(hist_data(history_time), scores, spac_set(), cfg)
+    return first_picks(hist_data(history_time), scores, spac_set(), cfg)
+
+
+@st.cache_data(show_spinner=False, max_entries=32)
+def selected_sample(cfg, history_time, scores_time, registry_time):
+    from strategy.dashboard import selection_key, summarize
+    picks = selected_picks(selection_key(cfg), history_time, scores_time, registry_time)
+    return summarize(hist_data(history_time)[0], picks, cfg)
 
 
 def show_sample(cfg):
@@ -158,6 +165,13 @@ def show_sample(cfg):
     interval = f"95%-os epizód-bootstrap intervallum {1-hi:.1%}–{1-lo:.1%}" if hi > lo else "a mintából nem becsülhető stabil intervallum"
     st.write(f"Célárat elérte {1-r['rate']:.1%} ({interval}). Átlagos nettó hozam {r['net']:+.2%}, "
              f"legnagyobb közbenső esés {r['drop']:.1%}.")
+    if cfg.require_not_above_3y:
+        st.caption("A hároméves szűrőt utólag, ugyanezen adatok alapján választottuk.")
+    if "trades" in r:
+        st.write(f"Egyszerre egy cég · {r['trades']} ügylet, ebből {r['failed']} nem érte el a célt. "
+                 f"Független ügyleteket feltételezve az egyoldali 95%-os alsó határ {r['lower']:.1%}.")
+    else:
+        st.caption("Ismeretlen kimenet miatt az egymás utáni ügyletek sora bizonytalan.")
     st.caption(f"A legalább egy sikertelen választást tartalmazó epizódok arányának egyoldali 95%-os felső "
                f"határa {r['upper_episode']:.1%}. A napok átfednek. A minta nem igazol 90%-os jövőbeli esélyt. "
                "A számítás másnapi nyitóárral és a mentett részvénykörrel készült, túlélési torzítás lehetséges.")
@@ -295,12 +309,16 @@ def plus5():
         st.caption(f"Csak long. Vétel másnap nyitón, eladási megbízás a vételár +{gain:.0%}-án; ha {T} kereskedési napon "
                    f"({STOP_NAMES[T]}) belül nem teljesül, eladás a {T}. nap záróárán. A visszamérésben csak az számít "
                    f"teljesülésnek, ha a napi csúcs legalább {FILL_TOL:.2%}-kal a célár fölé ment.")
+    status = st.empty()
+    status.info("A beszállási jel ellenőrzése folyamatban…")
     if not STUDY_FILE.exists():
         st.info("Hiányzik a beszállási vizsgálat (python entry_study.py).")
+        status.warning("Most nincs beszállási jel. Hiányos visszamérés.")
         return
     study, m = json.loads(STUDY_FILE.read_text(encoding="utf-8")), market_now()
     if f"{vol}|{liq:.0f}|{GAINS[0]}|{STOPS[0]}" not in study.get("grid", {}):
         st.info("Régi beszállási vizsgálat: futtasd újra (python entry_study.py).")
+        status.warning("Most nincs beszállási jel. Hiányos visszamérés.")
         return
     cell = lambda g, t, k="signal": study["grid"][f"{vol}|{liq:.0f}|{g}|{t}"][k]
     sig, nos = cell(gain, T), cell(gain, T, "no_signal")
@@ -354,9 +372,11 @@ def plus5():
     def show_candidates():
         if not np.isfinite(m["vix"]):
             st.warning("Nincs vételi jel. Hiányzik a legutóbbi lezárt nap SPY- vagy VIX-adata.")
+            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
             return
         if not SCAN_FILE.exists():
             st.info("Hiányzik az előszűrés. Részvénykereső → Előszűrés frissítése.")
+            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
             return
         scan = joblib.load(SCAN_FILE)
         h = min(x for x in (21, 63, 126) if x >= T)  # prescreen horizons: nearest at or beyond the exit day
@@ -364,14 +384,17 @@ def plus5():
         t = scan.get("table")
         if not isinstance(t, pd.DataFrame) or not {"ticker", "price", "rv63", "h", "dv20", gcol}.issubset(t):
             st.warning("Hiányos előszűrés. Nincs vételi jel.")
+            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
             return
         if not scan.get("closed_session") or scan.get("date") != m["date"] or (how == ONE and scan.get("lag") != 756):
             st.warning(f"Nem igazolt zárás, eltérő dátum vagy hároméves bázis. Előszűrés: {scan.get('date', 'hiányzik')}, piac: {m['date']}. "
                        "Részvénykereső → Előszűrés frissítése.")
+            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
             return
         t = t.loc[t["h"] == h].copy()
         if t.ticker.isna().any() or t.ticker.duplicated().any():
             st.warning("Hibás előszűrés. Nincs vételi jel.")
+            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
             return
         spec = load_weights().get("final_prob", {}).get("touch")
         t["p"] = [float(final_prob(p, None, h, rv, spec)) for p, rv in zip(t[gcol], t["rv63"])] if spec else t[gcol]
@@ -380,18 +403,26 @@ def plus5():
         n_spac, n_weak = (reasons == "spac").sum(), (reasons == "company").sum()
         if t.empty:
             st.info("Nincs a feltételeknek megfelelő részvény.")
+            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
             return
+        links = "?detail=" + t["ticker"] + f"&amount={amount}&gain={gain}&days={T}"
         if m["vix"] < cfg.min_vix:
-            st.dataframe(t[["ticker", "price", "rv63", "dv20", "fund", "mc", "ret3y", "p"]],
-                         hide_index=True, use_container_width=True)
+            status.warning(f"Most nincs beszállási jel · {m['date']} · VIX a küszöb alatt.")
+            prob = f"Modell-esély ({STOP_NAMES[h]})"
+            watch = pd.DataFrame({"Ticker": links, "Záróár (USD)": t.price, "Volatilitás": t.rv63,
+                                  "Napi forgalom (USD)": t.dv20, "Fundamentum": t.fund,
+                                  "Cégérték (USD)": t.mc, "3 éves változás": t.ret3y, prob: t.p})
+            formats = {col: st.column_config.NumberColumn(format="percent")
+                       for col in ("Volatilitás", "Fundamentum", "3 éves változás", prob)}
+            formats["Ticker"] = st.column_config.LinkColumn("Ticker", display_text=r"detail=([^&]+)")
+            st.dataframe(watch, hide_index=True, use_container_width=True, column_config=formats)
             return
-        st.success(f"Beszállási jel · {m['date']} · első helyezett {t.ticker.iloc[0]}")
+        status.success(f"Van beszállási jel · {m['date']} · első helyezett {t.ticker.iloc[0]}")
         if how == BIG and len(t) < 5:
             st.warning("Ötnél kevesebb nagy és erős cég felel meg. Egyetlen veszteség is sokat számíthat.")
         t["loss"], t["net"] = similar_stocks(t["rv63"], t["fund"], t["mc"], gain, T, amount)
         st.caption(f"{len(t)} részvény a {scan.get('tickers', len(t))} NASDAQ-részvény előszűréséből ({scan['date']} záróárakkal; "
                    f"{n_spac} SPAC és a cégszűrővel {n_weak} cég kiszűrve); frissítés: Részvénykereső → Előszűrés frissítése.")
-        links = "?detail=" + t["ticker"] + f"&amount={amount}&gain={gain}&days={T}"
         sell = f"Eladási megbízás (+{gain:.0%})"
         st.dataframe(pd.DataFrame({"Ticker": links, "Záróár": t["price"], "Vételi limitár": t["price"] * buy_mult, sell: t["price"] * (1 + gain),
                                    "Volatilitás": t["rv63"], "Napi forgalom (USD)": t["dv20"], "Fundamentum": t["fund"], "Cégérték (USD)": t["mc"],

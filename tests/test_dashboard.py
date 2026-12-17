@@ -5,7 +5,7 @@ import pandas as pd
 
 from sim import TRADING_DAY
 from strategy.config import StrategyConfig
-from strategy.dashboard import last_close, sample
+from strategy.dashboard import last_close, sample, selection_key
 
 
 class DashboardTests(unittest.TestCase):
@@ -27,6 +27,9 @@ class DashboardTests(unittest.TestCase):
                              ranking="fund_then_ticker", require_not_above_3y=False)
         def run(**kw):
             return sample(hist, scores, set(), replace(cfg, **kw))
+        self.assertEqual(selection_key(cfg), selection_key(replace(cfg, amount=500., horizon=5, target_gain=.05)))
+        self.assertNotEqual(selection_key(cfg), selection_key(replace(cfg, min_price=30.)))
+        self.assertEqual(run()["trades"], 2)
         self.assertEqual((run()["cases"], run()["rate"]), (2, 0.))
         self.assertGreater(run()["net"], run(amount=100.)["net"])
         self.assertEqual(run(min_volatility=.9)["rate"], 1.)
@@ -34,3 +37,4 @@ class DashboardTests(unittest.TestCase):
         self.assertIsNone(run(ranking="probability"))
         raw.loc[days[1], ("High", "A")] = float("nan")
         self.assertEqual(run()["unknown"], 1)
+        self.assertNotIn("trades", run())

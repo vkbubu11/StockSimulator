@@ -43,7 +43,11 @@ class WatchlistTests(unittest.TestCase):
         self.render()
         self.st.subheader.assert_any_call("Megfigyelésre, ma nem vétel")
         frame = self.st.dataframe.call_args.args[0]
-        self.assertEqual(frame.ticker.tolist(), ["ABC"])
+        self.assertEqual(frame.Ticker.tolist(), ["?detail=ABC&amount=2000&gain=0.1&days=126"])
+        self.assertIn("3 éves változás", frame)
+        self.st.column_config.LinkColumn.assert_called_once()
+        self.st.empty.return_value.success.assert_not_called()
+        self.st.empty.return_value.warning.assert_called()
         self.assertNotIn("Vételi limitár", frame)
 
     def test_stale(self):
@@ -62,13 +66,14 @@ class WatchlistTests(unittest.TestCase):
         self.market.update(fear=True, vix=25.)
         self.env["similar_stocks"] = lambda *args: ([0.], [0.])
         self.render()
+        self.st.empty.return_value.success.assert_called_once()
         self.assertIn("Vételi limitár", self.st.dataframe.call_args.args[0])
 
     def test_intraday_scan_never_signals(self):
         self.market.update(fear=True, vix=26.)
         self.scan.pop("closed_session")
         self.render()
-        self.st.success.assert_not_called()
+        self.st.empty.return_value.success.assert_not_called()
         self.assertIn("Nem igazolt", self.st.warning.call_args.args[0])
 
     def test_no_vix(self):
@@ -76,5 +81,5 @@ class WatchlistTests(unittest.TestCase):
         with patch.object(pd.DataFrame, "style"), patch("scan.SCAN_FILE") as path:
             self.env["plus5"]()
             path.exists.assert_not_called()
-        self.st.success.assert_not_called()
+        self.st.empty.return_value.success.assert_not_called()
         self.env["rescue_help"].assert_not_called()
