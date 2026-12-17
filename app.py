@@ -1,4 +1,5 @@
 import datetime as dt
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -6,6 +7,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import calibrate
+from strategy.selection import select_snapshot, three_year_return
 from sim import FEATURES, HERE, TRADING_DAY, WEIGHTS_FILE, analyze, calibrate_prob, final_prob, find_verdict, load_weights
 
 VOL_NAMES = {3: ["alacsony", "közepes", "magas"], 5: ["nagyon alacsony", "alacsony", "közepes", "magas", "nagyon magas"]}
@@ -120,6 +122,8 @@ def market_now():
 
 def spac_set():
     """SPAC-ok (üres héjcégek a ~10 USD-s letéti értékük körül): egyszeri ugrásaik miatt a volatilitásuk félrevezető."""
+    if not (HERE / "data" / "nasdaq.csv").exists():
+        return None
     nq = pd.read_csv(HERE / "data" / "nasdaq.csv", keep_default_na=False)
     return set(nq.loc[nq["Name"].str.contains(r"Acquisition|Merger Corp", case=False), "Symbol"])
 
@@ -130,14 +134,29 @@ FILTER_HELP = ("Egy cég egyszerre: nagy és erős cég, amelynek az ára nem ma
                "A pontszám nélküli cégek (pl. külföldi jelentők) csak szűrés nélkül látszanak.")
 
 
-def keep_companies(t, how):
-    """A fund (pontszám), mc (cégérték) és ret3y (3 éves árváltozás) oszlop szerinti szűrő; FILTERS egyike.
-    A ret3y ≤ 0 feltétel oka: jeles napokon minden vizsgált cégkörben és időszakban (1998–2026) kevesebb volt a bukó, ha a cég
-    3 éve nem volt olcsóbb (research/long_reversal.py); a program adatain visszamérve: research/one_stock_check.py."""
+def selection_config(how, vol, liq, min_price, top, by_fund=True):
+    from strategy.config import StrategyConfig
     from fundamentals import BIG_MC, BIG_RANK, WEAK
-    if how in (ONE, BIG):
-        return (t["fund"] >= BIG_RANK) & (t["mc"] >= BIG_MC) & ((t["ret3y"] <= 0) | (how == BIG))
-    return t["fund"] >= WEAK if how == NOT_WEAK else pd.Series(True, t.index)
+    big = how in (ONE, BIG)
+    return StrategyConfig(min_volatility=vol, min_daily_turnover=liq, min_price=min_price,
+                          require_not_above_3y=how == ONE, top_n=top,
+                          min_fund_rank=BIG_RANK if big else WEAK if how == NOT_WEAK else 0,
+                          min_market_cap=BIG_MC if big else 0,
+                          ranking="fund_then_ticker" if by_fund else "probability")
+
+
+def display_selection(frame, vix, cfg):
+    """Only the display layer may bypass the signal gate for comparison."""
+    if pd.notna(vix) and 0 <= vix < cfg.min_vix:
+        st.subheader("Megfigyelésre, ma nem vétel")
+        cfg = replace(cfg, min_vix=0)
+    return select_snapshot(frame, vix, spac_set(), cfg)
+
+
+def show_exclusions(reasons):
+    if not reasons.empty:
+        with st.expander("Kizárt részvények és okok"):
+            st.dataframe(reasons.rename("Ok").to_frame())
 
 
 def similar_stocks(vol, fund, mc, gain, T, amount):
@@ -233,10 +252,10 @@ def plus5():
         st.caption(f"Csak long. Vétel másnap nyitón, eladási megbízás a vételár +{gain:.0%}-án; ha {T} kereskedési napon "
                    f"({STOP_NAMES[T]}) belül nem teljesül, eladás a {T}. nap záróárán. A visszamérésben csak az számít "
                    f"teljesülésnek, ha a napi csúcs legalább {FILL_TOL:.2%}-kal a célár fölé ment.")
-    if not STUDY_FILE.exists() or not SCAN_FILE.exists():
-        st.info("Hiányzik a beszállási vizsgálat (python entry_study.py) vagy az előszűrés (Részvénykereső → Előszűrés frissítése).")
+    if not STUDY_FILE.exists():
+        st.info("Hiányzik a beszállási vizsgálat (python entry_study.py).")
         return
-    study, scan, m = json.loads(STUDY_FILE.read_text(encoding="utf-8")), joblib.load(SCAN_FILE), market_now()
+    study, m = json.loads(STUDY_FILE.read_text(encoding="utf-8")), market_now()
     if f"{vol}|{liq:.0f}|{GAINS[0]}|{STOPS[0]}" not in study.get("grid", {}):
         st.info("Régi beszállási vizsgálat: futtasd újra (python entry_study.py).")
         return
@@ -291,59 +310,65 @@ def plus5():
                        + f". Csak olyan megbízás jöhet szóba, ami a jeles napok legalább {MIN_FILL:.0%}-án teljesült. A záróár alatti "
                        "limitárral vett papírok jellemzően tovább esnek, ezért az olcsóbb vétel nem javít az eredményen.")
 
-    h = min(x for x in (21, 63, 126) if x >= T)  # prescreen horizons: nearest at or beyond the exit day
-    gcol = f"g{round(gain * 100)}"
-    t = scan["table"]
-    if "dv20" not in t:
-        st.info("Az előszűrésből hiányzik a napi forgalom: Részvénykereső → Előszűrés frissítése.")
-        return
-    t = t[(t["h"] == h) & (t["rv63"] >= vol) & (t["price"] >= min_price) & (t["dv20"] >= liq)].copy()
-    # SPACs (blank-check shells parked near their ~10 USD trust value): one-off spikes make their volatility meaningless
-    spacs = spac_set()
-    n_spac = int(t["ticker"].isin(spacs).sum())
-    t = t[~t["ticker"].isin(spacs)]
-    n_weak = 0
-    if not {"fund", "mc", "ret3y"} <= set(t):
-        t["fund"] = t["mc"] = t["ret3y"] = np.nan
-        st.info("Az előszűrésből hiányzik a fundamentális pontszám, a cégérték vagy a 3 éves árváltozás, ezért **most nincs cégszűrés**: Részvénykereső → Előszűrés frissítése.")
-    else:
-        keep = keep_companies(t, how)
-        n_weak, t = int((~keep).sum()), t[keep]
-        if how == ONE and t.empty:
-            st.warning("**Most egy cég sem felel meg.** Várj: 2021–2026-ban a jelzéses napok kb. felén volt ilyen cég.")
+    def show_candidates():
+        if not SCAN_FILE.exists():
+            st.info("Hiányzik az előszűrés. Részvénykereső → Előszűrés frissítése.")
+            return
+        scan = joblib.load(SCAN_FILE)
+        h = min(x for x in (21, 63, 126) if x >= T)  # prescreen horizons: nearest at or beyond the exit day
+        gcol = f"g{round(gain * 100)}"
+        t = scan["table"]
+        if "dv20" not in t:
+            st.info("Az előszűrésből hiányzik a napi forgalom: Részvénykereső → Előszűrés frissítése.")
+            return
+        if scan["date"] != m["date"] or (how == ONE and scan.get("lag") != 756):
+            st.warning(f"Eltérő dátum vagy hároméves bázis. Előszűrés: {scan['date']}, piac: {m['date']}. "
+                       "Részvénykereső → Előszűrés frissítése.")
+            return
+        t = t.loc[t["h"] == h].copy()
+        spec = load_weights().get("final_prob", {}).get("touch")
+        t["p"] = [float(final_prob(p, None, h, rv, spec)) for p, rv in zip(t[gcol], t["rv63"])] if spec else t[gcol]
+        cfg = selection_config(how, vol, liq, min_price, top, by_fund)
+        t, reasons = display_selection(t, m["vix"], cfg)
+        show_exclusions(reasons)
+        n_spac, n_weak = (reasons == "spac").sum(), (reasons == "company").sum()
+        if t.empty:
+            st.info("Nincs a feltételeknek megfelelő részvény.")
+            return
+        if not m["fear"]:
+            st.dataframe(t[["ticker", "price", "rv63", "dv20", "fund", "mc", "ret3y", "p"]],
+                         hide_index=True, use_container_width=True)
+            return
         if how == BIG and len(t) < 5:
-            st.warning(f"**Most csak {len(t)} nagy és erős cég felel meg.** Ilyenkor egyetlen bukás is sokat számít: 2021–2026 hasonló napjain az átlagos "
-                       "nettó eredmény +1,9% volt, szemben a legalább 5 céges napok +6,6%-ával (+10%-os cél). Érdemes kisebb összeggel beszállni.")
-    spec = load_weights().get("final_prob", {}).get("touch")
-    t["p"] = [float(final_prob(p, None, h, rv, spec)) for p, rv in zip(t[gcol], t["rv63"])] if spec else t[gcol]
-    order = ["fund", "p"] if by_fund and t["fund"].notna().any() else ["p"]
-    t = t.sort_values(order, ascending=False, na_position="last").head(top)
-    t["loss"], t["net"] = similar_stocks(t["rv63"], t["fund"], t["mc"], gain, T, amount)
-    st.caption(f"{len(t)} részvény a {scan['tickers']} NASDAQ-részvény előszűréséből ({scan['date']} záróárakkal; "
-               f"{n_spac} SPAC és a cégszűrővel {n_weak} cég kiszűrve); frissítés: Részvénykereső → Előszűrés frissítése.")
-    links = "?detail=" + t["ticker"] + f"&amount={amount}&gain={gain}&days={T}"
-    sell = f"Eladási megbízás (+{gain:.0%})"
-    st.dataframe(pd.DataFrame({"Ticker": links, "Záróár": t["price"], "Vételi limitár": t["price"] * buy_mult, sell: t["price"] * (1 + gain),
-                               "Volatilitás": t["rv63"], "Napi forgalom (USD)": t["dv20"], "Fundamentum": t["fund"], "Cégérték (USD)": t["mc"],
-                               "3 éves változás": t["ret3y"],
-                               "Bukás, ha nem éri el": t["loss"], "Nettó hasonlóknál": t["net"],
-                               f"Modell-esély ({STOP_NAMES[h]})": t["p"]}), hide_index=True, use_container_width=True,
-                 column_config={"Ticker": st.column_config.LinkColumn("Ticker", display_text=r"detail=([^&]+)",
-                                                                       help="Kattints: a papír saját oldala új lapon"),
-                                "Záróár": st.column_config.NumberColumn(format="%.2f"),
-                                "Vételi limitár": st.column_config.NumberColumn(format="%.2f", help=f"Napi megbízás: {name(best)}"
-                                                                                + (f" (plafon: záróár {-DISCS[0]:+.0%})" if not best else "") + "."),
-                                sell: st.column_config.NumberColumn(format="%.2f", help=f"A tényleges vételár +{gain:.0%}-ára állítsd."),
-                                "Volatilitás": st.column_config.NumberColumn(format="percent"),
-                                "Napi forgalom (USD)": st.column_config.NumberColumn(format="compact", help="Az elmúlt 20 nap medián napi forgalma."),
-                                "Fundamentum": st.column_config.NumberColumn(format="percent", help="A cég helye a NASDAQ-cégek között: 100% = legerősebb."),
-                                "Cégérték (USD)": st.column_config.NumberColumn(format="compact", help="Részvényszám a legutóbbi SEC-beadványból × ár."),
-                                "3 éves változás": st.column_config.NumberColumn(format="percent", help="A mai ár a 3 évvel ezelőttihez képest (osztalékkal). Üres: nincs 3 éve tőzsdén."),
-                                "Bukás, ha nem éri el": st.column_config.NumberColumn(format="percent", help="Hasonló volatilitású és fundamentumú papírok "
-                                                                                      "átlagos hozama a kiszálláskor, ha nem érték el a célárat (2021–2026, minden nap)."),
-                                "Nettó hasonlóknál": st.column_config.NumberColumn(format="percent", help="Ugyanezen papírok átlagos nettó eredménye "
-                                                                                   "ügyletenként, díjakkal (2021–2026, minden nap, nem csak jelzéskor)."),
-                                f"Modell-esély ({STOP_NAMES[h]})": st.column_config.NumberColumn(format="percent")})
+            st.warning("Ötnél kevesebb nagy és erős cég felel meg. Egyetlen veszteség is sokat számíthat.")
+        t["loss"], t["net"] = similar_stocks(t["rv63"], t["fund"], t["mc"], gain, T, amount)
+        st.caption(f"{len(t)} részvény a {scan['tickers']} NASDAQ-részvény előszűréséből ({scan['date']} záróárakkal; "
+                   f"{n_spac} SPAC és a cégszűrővel {n_weak} cég kiszűrve); frissítés: Részvénykereső → Előszűrés frissítése.")
+        links = "?detail=" + t["ticker"] + f"&amount={amount}&gain={gain}&days={T}"
+        sell = f"Eladási megbízás (+{gain:.0%})"
+        st.dataframe(pd.DataFrame({"Ticker": links, "Záróár": t["price"], "Vételi limitár": t["price"] * buy_mult, sell: t["price"] * (1 + gain),
+                                   "Volatilitás": t["rv63"], "Napi forgalom (USD)": t["dv20"], "Fundamentum": t["fund"], "Cégérték (USD)": t["mc"],
+                                   "3 éves változás": t["ret3y"],
+                                   "Bukás, ha nem éri el": t["loss"], "Nettó hasonlóknál": t["net"],
+                                   f"Modell-esély ({STOP_NAMES[h]})": t["p"]}), hide_index=True, use_container_width=True,
+                     column_config={"Ticker": st.column_config.LinkColumn("Ticker", display_text=r"detail=([^&]+)",
+                                                                           help="Kattints: a papír saját oldala új lapon"),
+                                    "Záróár": st.column_config.NumberColumn(format="%.2f"),
+                                    "Vételi limitár": st.column_config.NumberColumn(format="%.2f", help=f"Napi megbízás: {name(best)}"
+                                                                                    + (f" (plafon: záróár {-DISCS[0]:+.0%})" if not best else "") + "."),
+                                    sell: st.column_config.NumberColumn(format="%.2f", help=f"A tényleges vételár +{gain:.0%}-ára állítsd."),
+                                    "Volatilitás": st.column_config.NumberColumn(format="percent"),
+                                    "Napi forgalom (USD)": st.column_config.NumberColumn(format="compact", help="Az elmúlt 20 nap medián napi forgalma."),
+                                    "Fundamentum": st.column_config.NumberColumn(format="percent", help="A cég helye a NASDAQ-cégek között: 100% = legerősebb."),
+                                    "Cégérték (USD)": st.column_config.NumberColumn(format="compact", help="Részvényszám a legutóbbi SEC-beadványból × ár."),
+                                    "3 éves változás": st.column_config.NumberColumn(format="percent", help="A mai ár a 3 évvel ezelőttihez képest (osztalékkal). Üres: nincs 3 éve tőzsdén."),
+                                    "Bukás, ha nem éri el": st.column_config.NumberColumn(format="percent", help="Hasonló volatilitású és fundamentumú papírok "
+                                                                                          "átlagos hozama a kiszálláskor, ha nem érték el a célárat (2021–2026, minden nap)."),
+                                    "Nettó hasonlóknál": st.column_config.NumberColumn(format="percent", help="Ugyanezen papírok átlagos nettó eredménye "
+                                                                                       "ügyletenként, díjakkal (2021–2026, minden nap, nem csak jelzéskor)."),
+                                    f"Modell-esély ({STOP_NAMES[h]})": st.column_config.NumberColumn(format="percent")})
+
+    show_candidates()
     rescue_help(m, gain)
     fund_caption(gain, how)
     rows = [(f"Elérte a +{gain:.0%}-ot", "hit", "{:.1%}"), ("…2023 óta", "hit_2023", "{:.1%}"), ("Átlagos eredmény ügyletenként, díjak nélkül", "result", "{:+.2%}"),
@@ -417,7 +442,7 @@ def hist_data(mtime):
     from entry_study import actual_price_factor, history
     raw = history()
     c = raw["Close"].astype(float)
-    c = c[c.drop(columns=["^VIX"], errors="ignore").notna().any(axis=1)]  # days only the VIX index has (stock holidays)
+    c = c[c["SPY"].notna()]  # days only the VIX index has (stock holidays)
     raw = raw.loc[c.index]
     # min_periods: a stock's own missing days (halts, late listing) do not blank the whole window, as in the study
     return (raw, np.log(c).diff().rolling(63, min_periods=60).std() * np.sqrt(252), (c * raw["Volume"]).rolling(20, min_periods=18).median(),
@@ -494,22 +519,23 @@ def backtest_page():
     why = f"VIX {float(vix.asof(d)):.1f}"
     (st.success if sig else st.warning)((f"**Ezen a napon volt beszállási jel** ({why})." if sig else
                                          f"**Ezen a napon nem volt beszállási jel** ({why}); a rendszer nem javasolt volna vételt, "
-                                         "az alábbi csak összehasonlítás."))
+                                         "az alábbi eredmény csak összehasonlítás."))
     stocks = [x for x in c.columns if x not in ("SPY", "^VIX")]
     # prices as actually traded that day: Yahoo back-adjusts for later (reverse) splits, which would leak the future
     t = pd.DataFrame({"price": c.loc[d, stocks] * fac.loc[d, stocks], "fac": fac.loc[d, stocks], "rv63": rv.loc[d, stocks],
-                      "dv20": dv.loc[d, stocks]}).dropna()
-    i = c.index.get_loc(d)
-    t["ret3y"] = c.iloc[i][t.index] / c.iloc[i - 756][t.index] - 1 if i >= 756 else np.nan
-    t = t[(t["rv63"] >= vol) & (t["dv20"] >= liq) & (t["price"] >= min_price) & ~t.index.isin(spac_set())]
+                      "dv20": dv.loc[d, stocks]})
+    t["ret3y"] = three_year_return(c.loc[:d]).reindex(t.index)
     scores = HERE / "data" / "fund_scores.parquet"
     t["fund"] = t["mc"] = np.nan
     if scores.exists():
         f = pd.read_parquet(scores)
         f = f[(f["date"] <= d) & (f["date"] > d - pd.Timedelta(days=40))].sort_values("date").groupby("ticker").last()
         t["fund"], t["mc"] = f["rank"].reindex(t.index), f["mc"].reindex(t.index)
-        t = t[keep_companies(t, how)]
-    t = t.sort_values(["fund", "rv63"], ascending=False, na_position="last").head(top)  # strongest companies first, as in the live list
+    cfg = selection_config(how, vol, liq, min_price, top)
+    t, reasons = display_selection(t.assign(ticker=t.index), vix.asof(d), cfg)
+    show_exclusions(reasons)
+    t = t.set_index("ticker")
+    st.caption("Fundamentum szerint, egyezésnél ticker szerint. A modell-esély alapú sorrend csak élőben érhető el.")
     if t.empty:
         st.info("Ezen a napon egy papír sem felelt meg a feltételeknek.")
         return

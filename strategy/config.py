@@ -49,7 +49,7 @@ class StrategyConfig:
             "entry": ("next_open",),
             "target_basis": ("net", "gross"),
             "horizon_unit": ("calendar_months", "trading_days"),
-            "ranking": ("fund_then_probability", "probability"),
+            "ranking": ("fund_then_probability", "probability", "fund_then_ticker"),
         }
         for name, options in allowed.items():
             if getattr(self, name) not in options:
