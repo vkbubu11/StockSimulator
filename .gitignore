@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+timesfm_env/
+.env*
+.streamlit/secrets.toml
+.claude/
+*.exe
+*.joblib
+*.parquet
+*.npz
+/data/*
+!/data/entry_study.json
+!/data/fundamental_study.json
+!/data/benchmark.json
+!/data/benchmark_calibration.png
