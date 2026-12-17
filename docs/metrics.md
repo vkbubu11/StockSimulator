@@ -53,7 +53,9 @@ Azonos napi kettős érintésnél csak a nyitóár dönthet: ha már a nyitó el
 
 Réssel lefelé nyitó napon a veszteség mértéke a tényleges mélypont, nem a küszöb.
 
-**Közbenső esés:** a legalacsonyabb mélypont P-hez képest E-től a teljesülés napjáig, azt is beleértve (óvatos változat), különben a határidőig.
+**Közbenső esés (`drop`):** óvatos, napi adatokból számolt alsó korlát, **nem a ténylegesen átélt veszteség**. A legalacsonyabb mélypont P-hez képest E-től a teljesülés napjáig, azt a napot is beleértve, különben a határidőig.
+
+Ez az egyetlen kivétel a 3. pont szabálya alól, hogy a teljesülés utáni esés nem számít: a teljesülés napján a mélypont az eladás után is lehetett, és ezt napi adatból általában nem tudjuk szétválasztani. A 2. példában tudjuk: a pozíció nyitáskor lezárult, a −21% már utána volt. Ezért a `drop` nem kerülhet a nettó eredménybe és a küszöbök kategóriáiba, és riportban „napi alsó korlát” néven szerepel.
 
 ## 5. Cenzorálás és kivezetés
 
@@ -92,7 +94,7 @@ Az eddigi méréseknél ugyanarra a listára az eset- és az ügyletalapú arán
 | # | Helyzet | Nyers kimenet | −10% / −15% / −20% |
 |---|---|---|---|
 | 1 | Mélypont 88, két nappal később csúcs 112 | teljesült | loss_first / target_first / target_first |
-| 2 | Réssel fel: nyitó 115, aznapi mélypont 79 | teljesült | target_first mindhárom |
+| 2 | Réssel fel: nyitó 115, aznapi mélypont 79 | teljesült | target_first mindhárom; a −21% alsó korlát az eladás utáni |
 | 3 | Réssel le: nyitó 78, aznapi csúcs 112 | teljesült | loss_first mindhárom, közbenső esés −23% |
 | 4 | Kettős érintés: csúcs 116, mélypont 80 | teljesült | ambiguous mindhárom |
 | 5 | Kettős érintés a belépés napján | teljesült | ambiguous / ambiguous / target_first |
