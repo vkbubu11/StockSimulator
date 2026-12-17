@@ -178,8 +178,8 @@ def fund_caption(gain, how):
 
     f = HERE / "data" / "fundamental_study.json"
     if how == ONE:
-        st.caption("**A szűrő mérése** (jelzéses napok, +10%-os cél, volatilitás ≥ 80%). 6 hónap alatt nem érte el a célt: 2021–2026-ban 195 esetből (21 cég) egy sem, "
-                   "a többi nagy és erős cégnél 7,0%; 2013–2020-ban 0,4%, a többinél 6,2%. Aki lekésett, az is elérte 11 hónapon belül. A közbenső esés viszont nagy lehet: "
+        st.caption("**A szűrő mérése** (jelzéses napok, +10%-os cél, volatilitás ≥ 80%). 6 hónap alatt nem érte el a célt: 2021–2026-ban 190 lezárult esetből (18 cég) egy sem, "
+                   "a többi nagy és erős cégnél 7,7%; 2013–2020-ban 0,4%, a többinél 6,2%. Aki lekésett, az is elérte 11 hónapon belül. A közbenső esés viszont nagy lehet: "
                    "minden 20. esetben legalább 27% volt, a legrosszabbnál 68%. Kevés cég és néhány válság áll mögötte: 1998–2012-ben, fundamentális "
                    "szűrő nélkül, a jel 7–8% bukót hagyott (a többinél 10–16%), ezért nulla bukóra ne számíts. Jelzés nélküli napon nem véd: ott 14% bukott.")
         return
