@@ -372,14 +372,17 @@ def plus5():
                        + f". Csak olyan megbízás jöhet szóba, ami a jeles napok legalább {MIN_FILL:.0%}-án teljesült. A záróár alatti "
                        "limitárral vett papírok jellemzően tovább esnek, ezért az olcsóbb vétel nem javít az eredményen.")
 
+    no_pick = (f"A piac jelez (VIX {m['vix']:.1f}), de nincs ellenőrzött jelölt: ma ne vegyél." if m["vix"] >= cfg.min_vix else
+               "Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
+
     def show_candidates():
         if not np.isfinite(m["vix"]):
             st.warning("Nincs vételi jel. Hiányzik a legutóbbi lezárt nap SPY- vagy VIX-adata.")
-            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
+            status.warning(no_pick)
             return
         if not SCAN_FILE.exists():
             st.info("Hiányzik az előszűrés. Részvénykereső → Előszűrés frissítése.")
-            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
+            status.warning(no_pick)
             return
         scan = joblib.load(SCAN_FILE)
         h = min(x for x in (21, 63, 126) if x >= T)  # prescreen horizons: nearest at or beyond the exit day
@@ -387,17 +390,17 @@ def plus5():
         t = scan.get("table")
         if not isinstance(t, pd.DataFrame) or not {"ticker", "price", "rv63", "h", "dv20", gcol}.issubset(t):
             st.warning("Hiányos előszűrés. Nincs vételi jel.")
-            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
+            status.warning(no_pick)
             return
         if not scan.get("closed_session") or scan.get("date") != m["date"] or (how == ONE and scan.get("lag") != 756):
             st.warning(f"Nem igazolt zárás, eltérő dátum vagy hároméves bázis. Előszűrés: {scan.get('date', 'hiányzik')}, piac: {m['date']}. "
                        "Részvénykereső → Előszűrés frissítése.")
-            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
+            status.warning(no_pick)
             return
         t = t.loc[t["h"] == h].copy()
         if t.ticker.isna().any() or t.ticker.duplicated().any():
             st.warning("Hibás előszűrés. Nincs vételi jel.")
-            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
+            status.warning(no_pick)
             return
         spec = load_weights().get("final_prob", {}).get("touch")
         t["p"] = [float(final_prob(p, None, h, rv, spec)) for p, rv in zip(t[gcol], t["rv63"])] if spec else t[gcol]
@@ -406,7 +409,7 @@ def plus5():
         n_spac, n_weak = (reasons == "spac").sum(), (reasons == "company").sum()
         if t.empty:
             st.info("Nincs a feltételeknek megfelelő részvény.")
-            status.warning("Most nincs beszállási jel. Nincs ellenőrzött jelölt.")
+            status.warning(no_pick)
             return
         links = "?detail=" + t["ticker"] + f"&amount={amount}&gain={gain}&days={T}"
         if m["vix"] < cfg.min_vix:

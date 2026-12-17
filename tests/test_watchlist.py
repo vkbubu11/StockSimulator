@@ -75,6 +75,7 @@ class WatchlistTests(unittest.TestCase):
         self.render()
         self.st.empty.return_value.success.assert_not_called()
         self.assertIn("Nem igazolt", self.st.warning.call_args.args[0])
+        self.assertIn("A piac jelez", self.st.empty.return_value.warning.call_args.args[0])  # the VIX does signal, only the candidate is missing
 
     def test_no_vix(self):
         self.market.update(fear=False, vix=np.nan)
