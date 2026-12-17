@@ -46,15 +46,18 @@ def prices():
     return p
 
 
-def panel(F, P):
+def panel(F, P, hindsight=True):
+    """Havi jelek és rangsor. Hibás áradat (negatív ár, egy nap alatt 10-szeres ugrás): hindsight=True esetén a papír a teljes időszakból
+    kimarad (a 2013–2026-os vizsgálat eredeti eljárása), False esetén csak a hiba napjától, így későbbi hiba nem érinti a korábbi rangsort."""
     ok = P["Close"]["SPY"].notna()
     C, A, V, S = (P[k].astype(float)[ok] for k in ("Close", "Adj Close", "Volume", "Stock Splits"))
-    broken = A.columns[(A <= 0).any() | (A.pct_change(fill_method=None) > 9).any()]  # bad data: negative price, unadjusted split
+    bad = (A <= 0) | (A.pct_change(fill_method=None) > 9)  # bad data: negative price, unadjusted split
+    broken = {tk: 0 if hindsight else int(bad[tk].to_numpy().argmax()) for tk in A.columns[bad.any()]}  # ticker -> first row to leave out
     di, idx = days(C.index), C.index
     last = pd.Series(idx, idx).groupby(idx.to_period("M")).last()
     pos, rows = idx.get_indexer(last[last >= "2012-12-01"]), []
     for tk, g in F.groupby("ticker"):
-        if tk not in C or tk in broken:
+        if tk not in C or broken.get(tk) == 0:
             continue
         cum = split_cum(S[tk])
         feats, shares = features(g, cum)
@@ -65,7 +68,7 @@ def panel(F, P):
         dv = (C[tk] * V[tk]).rolling(20, min_periods=15).median().to_numpy()
         vol = np.log(A[tk]).diff().rolling(63, min_periods=50).std().to_numpy() * np.sqrt(252)
         for p in pos:
-            r = latest(feats, filed, di[p]) if np.isfinite(c[p]) else None
+            r = latest(feats, filed, di[p]) if np.isfinite(c[p]) and p < broken.get(tk, len(c)) else None
             price = c[p] * np.exp(end - cum(di[p]))  # as traded that day, without later splits
             if r is None or not (price >= MIN_PRICE and dv[p] >= MIN_DV and np.isfinite(vol[p])):
                 continue
