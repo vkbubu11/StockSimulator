@@ -53,7 +53,7 @@ def sp500():
 
 
 NASDAQ_FILE = HERE / "data" / "nasdaq.csv"
-NOT_COMMON = r"Warrant|Unit|Right|Preferred|Notes|Debenture|Depositary Preferred|Subordinated"
+NOT_COMMON = r"\b(?:Warrants?|Units?|Rights?|Preferred|Preference|Notes?|Debentures?|Subordinated)\b"  # whole words: United, Community, Bright are companies
 
 
 def nasdaq_list():
