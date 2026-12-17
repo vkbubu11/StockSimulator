@@ -72,6 +72,7 @@ def main(limit=None):
         rows = [r for res in ex.map(scan_ticker, tasks, chunksize=8) if res for r in res]
     table = pd.DataFrame(rows, columns=["ticker", "price", "rv63", "h"] + [f"g{int(round(g * 100))}" for g in GRID])
     table["dv20"] = table["ticker"].map((px * raw["Volume"]).iloc[-20:].median())  # median daily turnover, USD
+    table["ret3y"] = table["ticker"].map(px.ffill().iloc[-1] / px.iloc[:5].bfill().iloc[0] - 1)  # empty if not listed 3 years ago
     one = table.drop_duplicates("ticker")
     universe = one.loc[(one["price"] >= MIN_PRICE) & (one["dv20"] >= MIN_DV), "ticker"]  # ranked as in fundamental_study.py
     try:

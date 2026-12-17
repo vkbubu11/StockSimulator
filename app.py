@@ -124,15 +124,20 @@ def spac_set():
     return set(nq.loc[nq["Name"].str.contains(r"Acquisition|Merger Corp", case=False), "Symbol"])
 
 
-FILTERS = ["Nagy és erős cégek", "Csak a gyengék kihagyása", "Nincs szűrés"]
+FILTERS = ONE, BIG, NOT_WEAK, ALL = ["Egy cég egyszerre (legkevesebb bukó)", "Nagy és erős cégek", "Csak a gyengék kihagyása", "Nincs szűrés"]
+FILTER_HELP = ("Egy cég egyszerre: nagy és erős cég, amelynek az ára nem magasabb, mint 3 éve; a visszamérésben itt volt a legkevesebb bukó. "
+               "Nagy és erős: legalább 2 milliárd dolláros cégek, a fundamentális pontszám felső 30%-ából. "
+               "A pontszám nélküli cégek (pl. külföldi jelentők) csak szűrés nélkül látszanak.")
 
 
 def keep_companies(t, how):
-    """A fund (pontszám) és mc (cégérték) oszlop szerinti szűrő; FILTERS egyike."""
+    """A fund (pontszám), mc (cégérték) és ret3y (3 éves árváltozás) oszlop szerinti szűrő; FILTERS egyike.
+    A ret3y ≤ 0 feltétel oka: jeles napokon minden vizsgált cégkörben és időszakban (1998–2026) kevesebb volt a bukó, ha a cég
+    3 éve nem volt olcsóbb (research/long_reversal.py); a program adatain visszamérve: research/one_stock_check.py."""
     from fundamentals import BIG_MC, BIG_RANK, WEAK
-    if how == FILTERS[0]:
-        return (t["fund"] >= BIG_RANK) & (t["mc"] >= BIG_MC)
-    return t["fund"] >= WEAK if how == FILTERS[1] else pd.Series(True, t.index)
+    if how in (ONE, BIG):
+        return (t["fund"] >= BIG_RANK) & (t["mc"] >= BIG_MC) & ((t["ret3y"] <= 0) | (how == BIG))
+    return t["fund"] >= WEAK if how == NOT_WEAK else pd.Series(True, t.index)
 
 
 def similar_stocks(vol, fund, mc, gain, T, amount):
@@ -172,11 +177,17 @@ def fund_caption(gain, how):
     import json
 
     f = HERE / "data" / "fundamental_study.json"
-    if how == FILTERS[2] or not f.exists():
+    if how == ONE:
+        st.caption("**A szűrő mérése** (jelzéses napok, +10%-os cél, volatilitás ≥ 80%). 6 hónap alatt nem érte el a célt: 2021–2026-ban 195 esetből (21 cég) egy sem, "
+                   "a többi nagy és erős cégnél 7,0%; 2013–2020-ban 0,4%, a többinél 6,2%. Aki lekésett, az is elérte 11 hónapon belül. A közbenső esés viszont nagy lehet: "
+                   "minden 20. esetben legalább 27% volt, a legrosszabbnál 68%. Kevés cég és néhány válság áll mögötte: 1998–2012-ben, fundamentális "
+                   "szűrő nélkül, a jel 7–8% bukót hagyott (a többinél 10–16%), ezért nulla bukóra ne számíts. Jelzés nélküli napon nem véd: ott 14% bukott.")
+        return
+    if how == ALL or not f.exists():
         return
     g = min((0.05, 0.1), key=lambda x: abs(x - gain))
     d = json.loads(f.read_text(encoding="utf-8"))
-    sect, a, b, base = ("big_strong", "list", "big", "a „Csak a gyengék kihagyása” listához képest") if how == FILTERS[0] else ("strategy", "no_filter", "kept", "szűrés nélkülihez képest")
+    sect, a, b, base = ("big_strong", "list", "big", "a „Csak a gyengék kihagyása” listához képest") if how == BIG else ("strategy", "no_filter", "kept", "szűrés nélkülihez képest")
     if sect not in d:
         return
     txt = []
@@ -207,11 +218,10 @@ def plus5():
                                format_func=lambda x: "nincs" if not x else f"{x / 1e6:g} millió",
                                help="Az elmúlt 20 nap medián napi forgalma. Gyenge forgalmú papírnál a megbízásod a napi forgalom "
                                     "jelentős része lehet, és a múltbeli csúcsárakon sem biztos, hogy teljesült volna az eladás.")
-        gain = st.select_slider("Célár (eladási megbízás a vételár fölött)", GAINS, value=0.05, format_func=lambda g: f"+{g:.0%}")
+        gain = st.select_slider("Célár (eladási megbízás a vételár fölött)", GAINS, value=0.1, format_func=lambda g: f"+{g:.0%}")
         T = st.select_slider("Kiszállás legkésőbb", STOPS, value=126, format_func=lambda t: f"{STOP_NAMES[t]} ({t} nap)",
                              help="Ha addig nem teljesül az eladási megbízás, eladás az utolsó nap záróárán (időalapú kiszállás).")
-        how = st.radio("Cégek szűrése", FILTERS, help="Nagy és erős: legalább 2 milliárd dolláros cégek, a fundamentális pontszám felső 30%-ából. A visszamérésben "
-                         "ez csökkentette legjobban a nagy bukásokat. A pontszám nélküli cégek (pl. külföldi jelentők) az első két szűrőnél kimaradnak.")
+        how = st.radio("Cégek szűrése", FILTERS, help=FILTER_HELP)
         by_fund = st.radio("A lista sorrendje", ["Kisebb várható bukás", "Célár elérésének esélye"],
                            help="Kisebb várható bukás: az erősebb fundamentumú cégek elöl. A visszamérésben ezek buktak a legkisebbet, "
                                 "ha nem érték el a célárat, és a nettó eredményük is jobb volt.") == "Kisebb várható bukás"
@@ -293,13 +303,15 @@ def plus5():
     n_spac = int(t["ticker"].isin(spacs).sum())
     t = t[~t["ticker"].isin(spacs)]
     n_weak = 0
-    if "fund" not in t or "mc" not in t:
-        t["fund"] = t["mc"] = np.nan
-        st.info("Az előszűrésből hiányzik a fundamentális pontszám vagy a cégérték: Részvénykereső → Előszűrés frissítése.")
+    if not {"fund", "mc", "ret3y"} <= set(t):
+        t["fund"] = t["mc"] = t["ret3y"] = np.nan
+        st.info("Az előszűrésből hiányzik a fundamentális pontszám, a cégérték vagy a 3 éves árváltozás, ezért **most nincs cégszűrés**: Részvénykereső → Előszűrés frissítése.")
     else:
         keep = keep_companies(t, how)
         n_weak, t = int((~keep).sum()), t[keep]
-        if how == FILTERS[0] and len(t) < 5:
+        if how == ONE and t.empty:
+            st.warning("**Most egy cég sem felel meg.** Várj: 2021–2026-ban a jelzéses napok kb. felén volt ilyen cég.")
+        if how == BIG and len(t) < 5:
             st.warning(f"**Most csak {len(t)} nagy és erős cég felel meg.** Ilyenkor egyetlen bukás is sokat számít: 2021–2026 hasonló napjain az átlagos "
                        "nettó eredmény +1,9% volt, szemben a legalább 5 céges napok +6,6%-ával (+10%-os cél). Érdemes kisebb összeggel beszállni.")
     spec = load_weights().get("final_prob", {}).get("touch")
@@ -313,6 +325,7 @@ def plus5():
     sell = f"Eladási megbízás (+{gain:.0%})"
     st.dataframe(pd.DataFrame({"Ticker": links, "Záróár": t["price"], "Vételi limitár": t["price"] * buy_mult, sell: t["price"] * (1 + gain),
                                "Volatilitás": t["rv63"], "Napi forgalom (USD)": t["dv20"], "Fundamentum": t["fund"], "Cégérték (USD)": t["mc"],
+                               "3 éves változás": t["ret3y"],
                                "Bukás, ha nem éri el": t["loss"], "Nettó hasonlóknál": t["net"],
                                f"Modell-esély ({STOP_NAMES[h]})": t["p"]}), hide_index=True, use_container_width=True,
                  column_config={"Ticker": st.column_config.LinkColumn("Ticker", display_text=r"detail=([^&]+)",
@@ -325,6 +338,7 @@ def plus5():
                                 "Napi forgalom (USD)": st.column_config.NumberColumn(format="compact", help="Az elmúlt 20 nap medián napi forgalma."),
                                 "Fundamentum": st.column_config.NumberColumn(format="percent", help="A cég helye a NASDAQ-cégek között: 100% = legerősebb."),
                                 "Cégérték (USD)": st.column_config.NumberColumn(format="compact", help="Részvényszám a legutóbbi SEC-beadványból × ár."),
+                                "3 éves változás": st.column_config.NumberColumn(format="percent", help="A mai ár a 3 évvel ezelőttihez képest (osztalékkal). Üres: nincs 3 éve tőzsdén."),
                                 "Bukás, ha nem éri el": st.column_config.NumberColumn(format="percent", help="Hasonló volatilitású és fundamentumú papírok "
                                                                                       "átlagos hozama a kiszálláskor, ha nem érték el a célárat (2021–2026, minden nap)."),
                                 "Nettó hasonlóknál": st.column_config.NumberColumn(format="percent", help="Ugyanezen papírok átlagos nettó eredménye "
@@ -464,8 +478,7 @@ def backtest_page():
         gain = st.select_slider("Célár (eladási megbízás a vételár fölött)", GAINS, value=0.1, format_func=lambda g: f"+{g:.0%}")
         T = st.select_slider("Kiszállás legkésőbb", STOPS, value=126, format_func=lambda t: f"{STOP_NAMES[t]} ({t} nap)")
         disc = st.radio("Vételi megbízás", [0.0, *DISCS], format_func=buy_name)
-        how = st.radio("Cégek szűrése", FILTERS, help="Nagy és erős: legalább 2 milliárd dolláros cégek, a fundamentális pontszám felső 30%-ából. A visszamérésben "
-                         "ez csökkentette legjobban a nagy bukásokat. A pontszám nélküli cégek (pl. külföldi jelentők) az első két szűrőnél kimaradnak.")
+        how = st.radio("Cégek szűrése", FILTERS, help=FILTER_HELP)
         rescue = st.checkbox("Pótvétel −20%-nál, ha még tart a pánik", value=True,
                              help="Ha a cég a vételár alá 20%-kal esik, és a VIX előző nap legalább 24,5-ön zárt: még egy ugyanekkora vétel, az eladás az átlagár fölött.")
         top = st.slider("Pozíciók száma (a lista elejéről)", 1, 30, 10)
@@ -486,6 +499,8 @@ def backtest_page():
     # prices as actually traded that day: Yahoo back-adjusts for later (reverse) splits, which would leak the future
     t = pd.DataFrame({"price": c.loc[d, stocks] * fac.loc[d, stocks], "fac": fac.loc[d, stocks], "rv63": rv.loc[d, stocks],
                       "dv20": dv.loc[d, stocks]}).dropna()
+    i = c.index.get_loc(d)
+    t["ret3y"] = c.iloc[i][t.index] / c.iloc[i - 756][t.index] - 1 if i >= 756 else np.nan
     t = t[(t["rv63"] >= vol) & (t["dv20"] >= liq) & (t["price"] >= min_price) & ~t.index.isin(spac_set())]
     scores = HERE / "data" / "fund_scores.parquet"
     t["fund"] = t["mc"] = np.nan
@@ -509,7 +524,7 @@ def backtest_page():
             buy_fee, sell_fee = r["parts"] * max(COST["pct"] * amount, COST["min"]), max(COST["pct"] * v, COST["min"])
             net = v - sell_fee - put - buy_fee
         rows.append({"Ticker": tk, "Záróár": x["price"], "Volatilitás": x["rv63"], "Napi forgalom (USD)": x["dv20"],
-                     "Fundamentum": x["fund"], "Cégérték (USD)": x["mc"], "Vétel napja": r.get("buy_date"), "Vételár": r.get("buy_px", np.nan) * x["fac"],
+                     "Fundamentum": x["fund"], "Cégérték (USD)": x["mc"], "3 éves változás": x["ret3y"], "Vétel napja": r.get("buy_date"), "Vételár": r.get("buy_px", np.nan) * x["fac"],
                      "Pótvétel": (f"{r['rescue_px'] * x['fac']:.2f} ({r['drop_date']:%Y-%m-%d})" if r.get("parts") == 2 else
                                   "nem: nincs pánik" if "drop_date" in r else ""),
                      "Eladási megbízás": r.get("target", np.nan) * x["fac"],
@@ -529,6 +544,7 @@ def backtest_page():
                                 "Eladási megbízás": st.column_config.NumberColumn(format="%.2f"),
                                 "Fundamentum": st.column_config.NumberColumn(format="percent"),
                                 "Cégérték (USD)": st.column_config.NumberColumn(format="compact"),
+                                "3 éves változás": st.column_config.NumberColumn(format="percent"),
                                 "Volatilitás": st.column_config.NumberColumn(format="percent"), "Hozam": st.column_config.NumberColumn(format="percent"),
                                 "Napi forgalom (USD)": st.column_config.NumberColumn(format="compact"),
                                 "Nettó (USD)": st.column_config.NumberColumn(format="%+.0f"),

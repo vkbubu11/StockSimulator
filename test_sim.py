@@ -365,6 +365,15 @@ def test_entry_study():
                 if r["status"] == "kiszállás":
                     assert abs(r["ret"] - x["end_42"]) < 1e-5
     assert trade(op, hi, lw, cl, cl.index[-3], 0.5, 42)["status"] in ("nyitott", "elérte")  # data ends before day 42
+    from fundamentals import BIG_MC, BIG_RANK
+    import ast
+    from pathlib import Path
+    tree = ast.parse(Path(__file__).with_name("app.py").read_text(encoding="utf-8"))  # app.py runs the page on import: take only the filter
+    ns = {"pd": pd}
+    exec(compile(ast.Module([n for n in tree.body if getattr(n, "name", "") == "keep_companies" or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "FILTERS")], []), "app.py", "exec"), ns)
+    q = pd.DataFrame({"fund": [BIG_RANK, BIG_RANK, BIG_RANK, .5, BIG_RANK], "mc": [BIG_MC, BIG_MC, BIG_MC, BIG_MC, 1e9], "ret3y": [0.0, .01, np.nan, -.5, -.5]})
+    assert ns["keep_companies"](q, ns["ONE"]).tolist() == [True, False, False, False, False]  # young company (no 3-year price): out
+    assert ns["keep_companies"](q, ns["BIG"]).tolist() == [True, True, True, False, False] and ns["keep_companies"](q, ns["ALL"]).all()
     from entry_study import rescue_plan
     i = pd.bdate_range("2022-01-03", periods=60)
     fall = pd.Series(np.r_[np.full(10, 100.0), np.full(20, 80.0), np.full(30, 100.0)], i)  # bought at 100, 20% lower from day 10, back at 100 on day 30
