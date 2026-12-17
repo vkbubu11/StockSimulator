@@ -24,27 +24,37 @@ SCAN_FILE = HERE / "data" / "scan_latest.joblib"
 N_PATHS = 2000
 
 
-def scan_ticker(args):
+def simulate_ticker(args):
+    """(price, log returns, simulated paths) from the last close of df; None if the history is too short or stale."""
     tk, df, W, *curve = args  # curve: TimesFM volatility curve, if the backtest chose it
+    close = df[tk].dropna()
+    if len(close) < 260 or close.index[-1] != df.index[-1] or close.iloc[-1] <= 0:
+        return None
+    rets = np.log(df[[tk, "SPY"]]).diff()
+    price, today = float(close.iloc[-1]), close.index[-1]
+    N = max(HORIZONS.values())
+    dates = trading_days(today + pd.Timedelta(days=1), today + pd.Timedelta(days=N * 2))[:N]
+    b_m, _, _, resid = factor_fit(rets, tk, None)
+    g_m, g_i = fit_garch(rets["SPY"]), fit_garch(resid)
+    ev = macro_events(today, dates[-1], W.get("macro", {})).astype({"Piaci": bool})
+    ev["Nap"] = np.minimum(dates.searchsorted(ev["Dátum"]), N - 1)
+    row = df.ffill().iloc[-1]
+    scale_vols(g_m, g_i, ev, N, market_curve(row), curve[0] if curve and curve[0] else [],
+               {**W.get("vrp", {}), "stock": 1.0}, b_m, 0.0)
+    mu, *_ = drift_parts(float(row["^IRX"]) / 100, W.get("erp", 0.045), b_m, close, None, None, today,
+                         W["weights"], 0.0, 0.0, N)
+    evl = list(zip(ev["Nap"], ev["Ugrás átlag"], ev["Ugrás szórás"], ev["Piaci"]))
+    sim = simulate_full(price, N, mu, g_i, evl, N_PATHS, market=g_m, beta=b_m, intraday=W.get("intraday"))
+    return price, rets, sim
+
+
+def scan_ticker(args):
+    tk = args[0]
     try:
-        close = df[tk].dropna()
-        if len(close) < 260 or close.index[-1] != df.index[-1] or close.iloc[-1] <= 0:
+        found = simulate_ticker(args)
+        if found is None:
             return None
-        rets = np.log(df[[tk, "SPY"]]).diff()
-        price, today = float(close.iloc[-1]), close.index[-1]
-        N = max(HORIZONS.values())
-        dates = trading_days(today + pd.Timedelta(days=1), today + pd.Timedelta(days=N * 2))[:N]
-        b_m, _, _, resid = factor_fit(rets, tk, None)
-        g_m, g_i = fit_garch(rets["SPY"]), fit_garch(resid)
-        ev = macro_events(today, dates[-1], W.get("macro", {})).astype({"Piaci": bool})
-        ev["Nap"] = np.minimum(dates.searchsorted(ev["Dátum"]), N - 1)
-        row = df.ffill().iloc[-1]
-        scale_vols(g_m, g_i, ev, N, market_curve(row), curve[0] if curve and curve[0] else [],
-                   {**W.get("vrp", {}), "stock": 1.0}, b_m, 0.0)
-        mu, *_ = drift_parts(float(row["^IRX"]) / 100, W.get("erp", 0.045), b_m, close, None, None, today,
-                             W["weights"], 0.0, 0.0, N)
-        evl = list(zip(ev["Nap"], ev["Ugrás átlag"], ev["Ugrás szórás"], ev["Piaci"]))
-        sim = simulate_full(price, N, mu, g_i, evl, N_PATHS, market=g_m, beta=b_m, intraday=W.get("intraday"))
+        price, rets, sim = found
         hmax = np.maximum.accumulate(sim["high"] if sim["high"] is not None else sim["close"], axis=1)
         out = []
         for name, h in HORIZONS.items():

@@ -1,14 +1,16 @@
 """A #7 és #8 közös esetei -> data/downside_cases.parquet. 2013 óta, minden VIX-jeles nap és minden ötödik nap; volatilitás ≥ 50%,
-forgalom ≥ 5M USD, cégérték ≥ 300M USD. Kimenet: strategy.execution.evaluate_trade a közös alapbeállítással, a holdout előtt megérett esetekre."""
+forgalom ≥ 5M USD, cégérték ≥ 300M USD. Kimenet: strategy.execution.evaluate_trade a közös alapbeállítással, a holdout előtt megérett esetekre.
+A még nem érett esetek (mature = False) csak a #8 cenzorált becsléséhez kellenek: data/downside_pending.parquet"""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import numpy as np
 import pandas as pd
+from risk.competing import AMBIGUOUS, LOSS, NONE, TARGET, first_passage
 from risk.downside import attach_filed, price_features
 from sim import HERE
 from strategy.config import StrategyConfig
-from strategy.execution import evaluate_trade
+from strategy.execution import evaluate_trade, target_multiple
 from validation.splits import HOLDOUT_START, complete_sessions
 
 D, F = HERE / "data", ["Open", "High", "Low", "Close", "Volume"]
@@ -37,7 +39,9 @@ def main():
         z = z[z["mc"] >= 3e8].reset_index(drop=True)
         if z.empty:
             continue
-        bars, jump, out, keep = list(zip(x.index, *(x[k] for k in F[:4]))), x.index[x["Close"] > 10 * x["Close"].shift()], [], []
+        y = x.reindex(cal)
+        O, H, L = (y[k].to_numpy() for k in F[:3])
+        bars, jump, out, keep, extra = list(zip(x.index, *(x[k] for k in F[:4]))), x.index[x["Close"] > 10 * x["Close"].shift()], [], [], []
         for day in z["day"]:
             i, k = cal.get_loc(day), x.index.searchsorted(day, side="right")
             t = evaluate_trade(bars[k:k + 135], day, full[i:i + 150], cal[-1], cfg)
@@ -45,14 +49,27 @@ def main():
             why = "nem érett" if not t["mature"] else "hiányzó belépés" if t["raw"] == "missing_entry" else "árugrás" if ((jump > day) & (jump <= end)).any() else None
             if why:
                 skipped[why] += 1
-            keep.append(why is None)
+            keep.append(why in (None, "nem érett"))
+            e, n = i + 1, int(min(full.get_loc(t["deadline"]), len(cal) - 1)) - i  # n = observed sessions
+            ev, tm, hit = ((v[0] for v in first_passage(H[e:e + n], L[e:e + n], O[e] * target_multiple(cfg) * (1 + cfg.fill_tolerance), O[e] * .8 * (1 + 1e-12), O[e:e + n]))
+                           if n > 0 and O[e] > 0 else (NONE, 0, 0))
+            if t["raw"] == "delisted" and ev == NONE:
+                ev, tm = LOSS, n
+            if t["mature"] and why is None and t["raw"] != "delisted":
+                assert (ev, hit > 0) == ({"target_first": TARGET, "loss_first": LOSS, "ambiguous": AMBIGUOUS, "neither": NONE}[t["first"][2]], t["raw"] == "target"), (ticker, day)
+            extra.append((t["mature"], ev, tm if ev != NONE else n, hit, n))
             out.append((t["deadline"], end, t["raw"], *t["first"], t["net"], t["held_drop"], int(full.get_loc(end)) - i))
         o = pd.DataFrame(out, columns=["deadline", "exit_day", "raw", "first10", "first15", "first20", "net", "held_drop", "sessions"])
+        o[["mature", "event", "event_time", "target_time", "observed"]] = extra
         parts.append(pd.concat([z, o], axis=1)[keep].assign(ticker=ticker))
     d = pd.concat(parts, ignore_index=True)
     d["failed"], d["loss"], d["signal"] = d["raw"] != "target", d["first20"] == "loss_first", d["day"].map(vix) >= cfg.min_vix
     d["strong"] = (d["rank"] >= cfg.min_fund_rank) & (d["mc"] >= cfg.min_market_cap) & (d["vol63"] >= cfg.min_volatility)
+    d = d.astype({"mature": bool, **{k: int for k in ("event", "event_time", "target_time", "observed")}})
+    d[~d["mature"]].to_parquet(D / "downside_pending.parquet")
+    d = d[d["mature"]].reset_index(drop=True)
     d.to_parquet(D / "downside_cases.parquet")
+    print("delisted:", int((d["raw"] == "delisted").sum()))
     print(len(d), d["ticker"].nunique(), skipped, d.groupby(["signal", "strong"])[["loss", "failed"]].agg(["mean", "size"]).round(3).to_string())
 
 
