@@ -200,7 +200,10 @@ def fund_caption(gain, how):
         st.caption("**A szűrő mérése** (jelzéses napok, +10%-os cél, volatilitás ≥ 80%). 6 hónap alatt nem érte el a célt: 2021–2026-ban 190 lezárult esetből (18 cég) egy sem, "
                    "a többi nagy és erős cégnél 7,7%; 2013–2020-ban 0,4%, a többinél 6,2%. Aki lekésett, az is elérte 11 hónapon belül. A közbenső esés viszont nagy lehet: "
                    "minden 20. esetben legalább 27% volt, a legrosszabbnál 68%. Kevés cég és néhány válság áll mögötte: 1998–2012-ben, fundamentális "
-                   "szűrő nélkül, a jel 7–8% bukót hagyott (a többinél 10–16%), ezért nulla bukóra ne számíts. Jelzés nélküli napon nem véd: ott 14% bukott.")
+                   "szűrő nélkül, a jel 7–8% bukót hagyott (a többinél 10–16%). Jelzés nélküli napon nem véd: ott 14% bukott.")
+        st.warning("**A független próba nem igazolta a szűrőt.** A fenti számokat azokon a NASDAQ-cégeken mértük, amelyekből a szabály született. Soha nem látott NYSE-cégeken (2018–2026, "
+                   "nettó +10%, 6 hónap) egyszerre egy céget tartva 14 ügyletből 2 bukott, a legrosszabb −58%-kal. Az átlagos nettó eredmény ügyletenként +4,4% volt, a piacé (SPY) ugyanakkor +4,6%. "
+                   "Részletek: reports/validation.md.")
         return
     if how == ALL or not f.exists():
         return
