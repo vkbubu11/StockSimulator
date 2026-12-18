@@ -13,7 +13,7 @@ from validation.splits import episodes, walk_forward
 FIRST_YEAR, COVER = 2017, (.75, .5, .25)
 
 
-def out_of_sample(d, X):
+def out_of_sample(d, X, names=None):
     """Kockázat minden tesztévre, a napi teljes jelöltlistán, kizárólag a tanító blokkból (a kalibráló blokk érintetlen marad a #9-nek)."""
     risk = pd.DataFrame({"fundamentális rangsor": -X["rank"], "volatilitás": X["vol63"], "3 éves árváltozás": X["ret3y"]}).astype(float)
     weight = 1 / d.groupby("day")["ticker"].transform("size")
@@ -21,6 +21,7 @@ def out_of_sample(d, X):
     for year, train, _, test in walk_forward(d["day"], d["deadline"], FIRST_YEAR):
         train = train & (d["known"] & ~d["ambiguous"]).to_numpy()  # unknown and undecidable outcomes are not training examples
         for name, m in models().items():
+            name = names.get(name, name) if names else name
             m.fit(X[train], d["loss"][train], sample_weight=weight[train] / weight[train].mean())
             risk.loc[test, name] = m.predict_proba(X[test])[:, 1]
             if hasattr(m, "coef_"):
