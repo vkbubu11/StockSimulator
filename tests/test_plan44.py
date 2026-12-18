@@ -55,3 +55,28 @@ class Plan44(unittest.TestCase):
                        dict(model_id="other"), dict(day="2027-01-09")):
             with self.assertRaises(ValueError):
                 coverage([first, first | change], "2027-01-10")
+
+    def test_losses_and_unknown_bounds(self):
+        self.assertIsNone(assess(self.log, self.end)["losses"]["negative_rate_min"])
+        for i, (status, net, drop, end) in enumerate([
+            ("target", .10, .8 - 1, "2027-01-05"),
+            ("expired", -.07, -.19, "2028-07-10"),
+            ("unknown", None, None, "2029-07-10"),
+        ]):
+            d = self.log[i * 252]
+            d.update(action="buy", ticker="A")
+            self.log.append(dict(d, kind="result", recorded_day=end, status=status,
+                                 exit_day=end if net is not None else None, net=net, held_drop=drop))
+        self.assertEqual(assess(self.log, self.end)["losses"],
+                         dict(known=2, negative=1, worst_net=-.07, negative_rate_min=1/3,
+                              negative_rate_max=2/3, logged_drop20=1))
+
+    def test_invalid_logged_risk(self):
+        d = self.log[0]
+        d.update(action="buy", ticker="A")
+        r = dict(d, kind="result", status="target", recorded_day="2027-01-05",
+                 exit_day="2027-01-05", net=.10, held_drop=0.)
+        for change in (dict(net=.09), dict(net=True), dict(net=float("nan")),
+                       dict(held_drop=None), dict(held_drop=.1), dict(status="unknown")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                assess(self.log + [r | change], self.end)
