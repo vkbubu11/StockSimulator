@@ -25,9 +25,8 @@ def panel(facts, events, data_end):
             continue
         d = pd.DataFrame(feats)
         assets = d["assets"].where(d["assets"] > 0)
-        d = pd.DataFrame({"cik": cik, "day": EPOCH + pd.to_timedelta(d["t"] + 1, unit="D"), "lev": d["lev"], "neg_equity": (d["equity"] < 0).astype(float).where(d["equity"].notna()),
-                          "cash_assets": d["cash"] / assets, "runway": (d["cash"] / (-d["cfo_t"] / 4)).where(d["cfo_t"] < 0, 40.).clip(upper=40.),
-                          "cop": d["cop"], "roa_t": d["roa_t"], "issue": d["issue"], "log_assets": np.log(assets.where(assets > 0))})
+        d = pd.DataFrame({"cik": cik, "day": EPOCH + pd.to_timedelta(d["t"] + 1, unit="D"), "lev": d["lev"], **distress_inputs(d["equity"], d["cash"], d["cfo_t"]),
+                          "cash_assets": d["cash"] / assets, "cop": d["cop"], "roa_t": d["roa_t"], "issue": d["issue"], "log_assets": np.log(assets.where(assets > 0))})[["cik", "day", *RATIOS]]
         bankrupt = first.get(cik)
         if bankrupt is not None:
             d = d[d["day"] <= bankrupt]
@@ -38,6 +37,12 @@ def panel(facts, events, data_end):
         d["mature"] = d["day"] + pd.Timedelta(days=365) <= data_end  # the quiet test needs a full year
         parts.append(d)
     return pd.concat(parts, ignore_index=True).astype({"event": bool, "known": bool, "mature": bool})
+
+
+def distress_inputs(equity, cash, cfo_t):
+    """Negative equity, and how many quarters the cash lasts at the yearly operating burn (40 = no burn, missing if cash or cash flow is unknown)."""
+    return pd.DataFrame({"neg_equity": (equity < 0).astype(float).where(equity.notna()),
+                         "runway": (cash / (-cfo_t / 4)).where(cfo_t < 0, 40.).clip(upper=40.).where(cash.notna() & cfo_t.notna())})
 
 
 def simple_rule(p):

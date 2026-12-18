@@ -33,12 +33,12 @@ def price_features(bars, market):
         "ret3y": c / c.shift(756) - 1, "turnover": (c * bars["Volume"]).rolling(20).median()})
 
 
-def attach_filed(cases, panel, max_age=40):
+def attach_filed(cases, panel, max_age=40, columns=tuple(FILED)):
     """Latest monthly fundamentals of one company, at most max_age days old; refuses rows whose filing was not known by then."""
     p = panel.sort_values("date")
     if (p["date"] <= EPOCH + pd.to_timedelta(p["t"], unit="D")).any():
         raise ValueError("Fundamentals dated before their filing became known")
-    p = p[["date", *FILED]].astype({"date": "datetime64[ns]"})
+    p = p[["date", *columns]].astype({"date": "datetime64[ns]"})
     return pd.merge_asof(cases.astype({"day": "datetime64[ns]"}).sort_values("day"), p, left_on="day", right_on="date",
                          tolerance=pd.Timedelta(days=max_age)).drop(columns="date")
 
