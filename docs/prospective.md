@@ -51,3 +51,22 @@ jelölteket csak külön, feltáró elemzésben számoljuk. A minimum alatt
 az eredmény bizonytalan. A `minimum_trades_met` önmagában nem igazolja
 a 90%-os célt. A kockázati határokat, piaci környezeteket és a SPY-hoz
 viszonyított hozamot még külön értékelni kell.
+
+### Napi naplóellenőrzés
+
+A napi futás után az utolsó lezárt New York-i kereskedési nap dátumával
+ellenőrizzük a helyi naplót. Példa az első hét végére
+
+```python
+from paper.runner import records
+from validation.plan44 import coverage
+
+print(coverage(records(), "2027-01-08"))
+```
+
+Az `expected` az addig esedékes napok száma, a `finalized` a végleges
+döntéseké. A `missing` napokon nincs naplóbejegyzés a döntésről, az
+`attempt_only` napokon csak próbálkozás volt. A `late` késedelmes kihagyás,
+ami végleges döntésnek számít. A dátum a döntési napokat szűri a jelenlegi
+naplóban. Korábbi naplóállapotot nem rekonstruál. A vizsgálat nem olvas
+hozamokat és nem helyettesíti a záróértékelést.

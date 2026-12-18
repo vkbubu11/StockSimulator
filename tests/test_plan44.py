@@ -1,6 +1,6 @@
 import unittest
 
-from validation.plan44 import FROZEN_ID, assess, calendar
+from validation.plan44 import FROZEN_ID, assess, calendar, coverage
 
 
 class Plan44(unittest.TestCase):
@@ -35,3 +35,23 @@ class Plan44(unittest.TestCase):
                                  exit_day="2027-01-19", status="target"))
         with self.assertRaisesRegex(ValueError, "Overlapping"):
             assess(self.log, self.end)
+
+    def test_daily_gaps_and_retries(self):
+        first, second, third, fourth = self.log[:4]
+        events = [first | dict(kind="attempt"), first | dict(action="buy", ticker="A"),
+                  second | dict(kind="attempt"), fourth | dict(reason="late"), self.log[4]]
+        self.assertEqual(coverage(iter(events), "2027-01-07"),
+                         dict(expected=4, finalized=2, missing=["2027-01-06"],
+                              attempt_only=["2027-01-05"], late=["2027-01-07"]))
+
+    def test_calendar_limits(self):
+        self.assertEqual(coverage(self.log, "2027-01-03")["expected"], 0)
+        self.assertEqual(coverage(self.log, "2027-01-10")["expected"], 5)
+        self.assertEqual(coverage(self.log, self.end)["finalized"], 755)
+
+    def test_daily_invalid_decisions(self):
+        first = self.log[0]
+        for change in ({}, dict(action="other"), dict(holdout="false"),
+                       dict(model_id="other"), dict(day="2027-01-09")):
+            with self.assertRaises(ValueError):
+                coverage([first, first | change], "2027-01-10")
