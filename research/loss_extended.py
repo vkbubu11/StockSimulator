@@ -34,13 +34,17 @@ def swaps(d, old, new):
             "added_losses": int((~old & new & k & d["loss"]).sum()), "regained_winners": int((~old & new & win).sum())}
 
 
+def extended_ranks(d, base):
+    return base.join((d.groupby("day")[EXTRA].rank(pct=True) - .5).fillna(0.).astype("float32"))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     d = pd.read_parquet(D / "downside_cases.parquet")
     # every candidate of the day stays (as in #7); unknown outcomes are only left out of training and judging
     d = with_distress(d, pd.read_parquet(D / "fund_panel.parquet"))
     base = daily_ranks(d)
-    wide = base.join((d.groupby("day")[EXTRA].rank(pct=True) - .5).fillna(0.).astype("float32"))
+    wide = extended_ranks(d, base)
     names = {"logisztikus regresszió": "régi", "döntési fák (GBM)": "régi fák"}
     old, _ = out_of_sample(d, base, names)
     new, coef = out_of_sample(d, wide, {"logisztikus regresszió": "bővített", "döntési fák (GBM)": "bővített fák"})
