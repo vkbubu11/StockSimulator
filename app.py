@@ -702,7 +702,11 @@ if detail:  # opened from the target-strategy list: only this stock, target = la
     run, own, intraday, n, use_claude, api_key = True, [], True, 10000, False, ""
     tomorrow = dt.date.today() + dt.timedelta(days=1)
 else:
-    mode = st.sidebar.radio("Mód", ["Egy részvény", "Részvénykereső", "+5–10% / max 6 hónap", "Visszateszt"], horizontal=True)
+    mode = st.sidebar.radio("Mód", ["Egy részvény", "Részvénykereső", "+5–10% / max 6 hónap", "Visszateszt", "Napi döntés"], horizontal=True)
+    if mode == "Napi döntés":
+        from paper.dashboard import show
+        show(st, TRADING_DAY)
+        st.stop()
     if mode == "Visszateszt":
         backtest_page()
         st.stop()

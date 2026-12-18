@@ -92,14 +92,14 @@ def settle(previous, day, prices, session):
                         entry_day=None if result["entry_price"] is None else str(entry.date()),
                         exit_day=None, deadline=str(end.date()), status="unknown", net=None,
                         entry_price=result["entry_price"], exit_price=None, held_drop=None,
-                        data_id=digest(frame.to_json(date_format="iso", double_precision=15))), None
-        return None, "price_gap" if len(bars) < len(expected) else "holding"
+                        data_id=digest(frame.to_json(date_format="iso", double_precision=15))), None, None
+        return None, "price_gap" if len(bars) < len(expected) else "holding", result["target_price"]
     exit_day = result["exit_day"]
     return dict(kind="result", day=previous["day"], recorded_day=str(day.date()),
                 ticker=previous["ticker"], model_id=previous["model_id"], entry_day=str(entry.date()),
                 exit_day=str(exit_day.date()), status=result["raw"], net=float(result["net"]),
                 entry_price=float(result["entry_price"]), exit_price=float(result["exit_price"]),
-                held_drop=float(result["held_drop"]), data_id=digest(frame.loc[:exit_day].to_json(date_format="iso", double_precision=15))), None
+                held_drop=float(result["held_drop"]), data_id=digest(frame.loc[:exit_day].to_json(date_format="iso", double_precision=15))), None, None
 
 
 def clock():
@@ -131,12 +131,12 @@ def run(path, day, scan, vix, spacs, prices, session, *, now=None):
         current = decision(day, scan, vix, spacs)
         if pending:
             previous = json.loads(pending[0])
-            result, reason = settle(previous, day, prices, session)
+            result, reason, open_target = settle(previous, day, prices, session)
             if result:
                 events.append(result)
             else:
                 current = {k: v for k, v in current.items() if k not in ("ticker", "rank", "close")}
-                current.update(action="skip", reason=reason, open_day=previous["day"])
+                current.update(action="skip", reason=reason, open_day=previous["day"], open_target=open_target)
         # Check after potentially slow downloads, while holding the writer lock.
         stamp = clock() if now is None else pd.Timestamp(now)
         local = stamp.tz_convert("America/New_York")

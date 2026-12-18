@@ -33,7 +33,9 @@ class PaperTests(unittest.TestCase):
         first = records(self.path)[0]
         self.assertEqual((first["ticker"], first["model_id"]), ("A", FROZEN_ID))
         self.assertEqual(self.tick(0, 10.), [])
-        self.assertEqual(self.tick(1)[0]["reason"], "holding")
+        holding = self.tick(1)[0]
+        self.assertEqual(holding["reason"], "holding")
+        self.assertAlmostEqual(holding["open_target"], 11.0994475, places=5)
         self.bars.loc[self.days[2], "High"] = 12.
         result, decision = self.tick(2)
         self.assertEqual((result["day"], result["status"]), (first["day"], "target"))
