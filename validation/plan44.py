@@ -85,7 +85,37 @@ def _losses(results):
                 logged_drop20=sum(x <= -.20 or isclose(x, -.20, rel_tol=1e-12) for x in drops))
 
 
-def assess(events, as_of):
+def _benchmark(results, spy, days, stop):
+    """Compare paired trades with adjusted SPY from entry open to exit close."""
+    if (not isinstance(spy.index, pd.DatetimeIndex) or spy.index.tz is not None
+            or spy.index.hasnans or not spy.index.is_unique or not spy.columns.is_unique
+            or not spy.index.equals(spy.index.normalize())):
+        raise ValueError("Expected unique daily SPY prices")
+    for field in ("Open", "Close"):
+        if field not in spy or spy[field].dtype.kind not in "iuf":
+            raise ValueError("Expected numeric SPY Open and Close")
+    entries = dict(zip(days.strftime("%Y-%m-%d"), days[1:].append(pd.DatetimeIndex([stop]))))
+    nets, returns = [], []
+    for day, r in results.items():
+        if r["status"] == "unknown":
+            continue
+        entry, exit_day = entries[day], pd.Timestamp(r["exit_day"])
+        if r.get("entry_day") != str(entry.date()) or exit_day < entry:
+            raise ValueError("Invalid paper entry date")
+        opening = spy["Open"].get(entry)
+        closing = spy["Close"].get(exit_day)
+        if any(pd.isna(x) or not isfinite(x) or x <= 0 for x in (opening, closing)):
+            raise ValueError("Missing or invalid SPY price")
+        nets.append(r["net"])
+        returns.append(float(closing) / float(opening) - 1)
+    n = len(nets)
+    return dict(paired=n, unknown=len(results) - n,
+                mean_net=sum(nets) / n if n else None,
+                mean_spy=sum(returns) / n if n else None,
+                mean_excess=(sum(nets) - sum(returns)) / n if n else None)
+
+
+def assess(events, as_of, *, spy=None):
     """One decision per session. Join results by decision day, including post-window exits."""
     days, stop = calendar()
     expected, decisions, results, _ = _index(events, days, stop)
@@ -110,5 +140,7 @@ def assess(events, as_of):
     report = evaluate(cases, days, last_used=LAST_USED, as_of=as_of, model_sha=MODEL,
                       committed_at=STAMP, fingerprint=DIGEST)
     report["losses"] = _losses(results.values())
+    if spy is not None:
+        report["benchmark"] = _benchmark(results, spy, days, stop)
     report["minimum_trades_met"] = len(cases) >= MIN_TRADES
     return report

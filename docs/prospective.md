@@ -85,3 +85,19 @@ A `logged_drop20` azoknak az ismert eseteknek a száma, ahol a naplózott
 `held_drop` legalább 20%-os esést mutatott, akár nyereséges kilépés mellett.
 A hiányzó árfolyamok és a célár napján belüli bizonytalan sorrend miatt
 ebből önmagában nem dönthető el az 5%-os kockázati feltétel teljesülése.
+
+### Összehasonlítás az SPY hozamával
+
+A záróértékeléshez az `assess(events, as_of, spy=prices)` hívásban add át
+az osztalékokra és felosztásokra korrigált SPY-adatokat. A táblázat indexe
+időzóna nélküli, egyedi napi dátum, oszlopai `Open` és `Close`.
+A korábbi vizsgálattal egyezően a belépés napi nyitástól a kilépés napi
+zárásig számítjuk az SPY díjmentes hozamát. A részvény napközben is
+elérheti a célárat, így a két kilépés időpontja eltérhet.
+
+A `benchmark` az ismert ügyletek azonos körén (`paired`) adja meg a nettó
+részvényhozam, az SPY-hozam és a különbség számtani átlagát (`mean_net`,
+`mean_spy`, `mean_excess`). A 0,02 különbség 2 százalékpontot jelent.
+Az ismeretlen kimenetek külön szerepelnek (`unknown`). Pár nélkül az
+átlagok értéke `None`. Hiányzó szükséges SPY-árnál a számítás leáll.
+Az SPY-tábla elhagyásakor nem készül összehasonlítás.

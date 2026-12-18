@@ -1,5 +1,7 @@
 import unittest
 
+import pandas as pd
+
 from validation.plan44 import FROZEN_ID, assess, calendar, coverage
 
 
@@ -80,3 +82,27 @@ class Plan44(unittest.TestCase):
                        dict(held_drop=None), dict(held_drop=.1), dict(status="unknown")):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 assess(self.log + [r | change], self.end)
+
+    def test_spy_followup_and_unknown(self):
+        spy = pd.DataFrame({"Open": [100., 150.], "Close": [101., 103.]},
+                           index=pd.to_datetime(["2030-01-04", "2030-01-07"]))
+        self.log[0].update(action="buy", ticker="A")
+        self.log[-1].update(action="buy", ticker="B")
+        self.log.extend([dict(self.log[0], kind="result", status="unknown", recorded_day="2027-07-06"),
+                         dict(self.log[-1], kind="result", status="target", entry_day="2030-01-04",
+                              exit_day="2030-01-07", recorded_day="2030-01-08", net=.10, held_drop=-.04)])
+        b = assess(self.log, self.end, spy=spy)["benchmark"]
+        self.assertEqual((b["paired"], b["unknown"]), (1, 1))
+        self.assertAlmostEqual(b["mean_spy"], .03)
+        self.assertAlmostEqual(b["mean_excess"], .07)
+        for invalid in (spy.iloc[1:], spy.iloc[:1], pd.concat([spy, spy]), spy.assign(Open=0.),
+                        spy.assign(Close=float("nan"))):
+            with self.assertRaisesRegex(ValueError, "SPY"):
+                assess(self.log, self.end, spy=invalid)
+        self.log[-1]["entry_day"] = "2030-01-07"
+        with self.assertRaisesRegex(ValueError, "entry"):
+            assess(self.log, self.end, spy=spy)
+
+    def test_spy_no_pairs(self):
+        spy = pd.DataFrame(index=pd.DatetimeIndex([]), columns=["Open", "Close"], dtype=float)
+        self.assertIsNone(assess(self.log, self.end, spy=spy)["benchmark"]["mean_excess"])
