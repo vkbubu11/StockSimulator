@@ -10,7 +10,7 @@ from validation.holdout import FROZEN
 from validation.metrics import one_at_a_time
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "research"))
-from final_rule import adopt, kept_vs_all, lost_days  # noqa: E402
+from final_rule import adopt, kept_vs_all, lost_days, trades  # noqa: E402
 from model_compare import pick  # noqa: E402
 
 
@@ -33,6 +33,16 @@ class FinalRule(unittest.TestCase):
         self.assertLessEqual(lo, hi)
         self.assertAlmostEqual(lost_days(d, excluded), 0)
         self.assertAlmostEqual(lost_days(d, pd.Series([True, True, False, False])), .5)
+
+    def test_too_little_kept_data_gives_no_bound_and_no_adoption(self):
+        d = pd.DataFrame({"day": pd.to_datetime(["2020-01-01", "2021-01-01"]), "known": True, "status": ["expired", "target"], "rule": True})
+        v, lo, hi = kept_vs_all(d, pd.Series([True, False]))
+        self.assertTrue(np.isnan(lo) and np.isnan(hi))
+        self.assertFalse(adopt(v, hi, 0., 0))
+        v, lo, hi = kept_vs_all(d, pd.Series([True, True]))  # a rule that excludes everyone
+        self.assertTrue(np.isnan(v))
+        self.assertFalse(adopt(v, hi, 0., 0))
+        self.assertTrue(trades(d.iloc[:0], None).empty)
 
     def test_adoption_needs_every_condition(self):
         self.assertTrue(adopt(-.02, -.001, .1, 0))

@@ -30,8 +30,11 @@ def kept_vs_all(d, excluded, reps=4000):
     f = failed(d).astype(float)
     g = pd.DataFrame({"e": episodes(d["day"]), "fk": f * ~excluded, "nk": (~excluded).astype(float), "fa": f, "na": 1.}).groupby("e").sum().to_numpy()
     t = g[np.random.default_rng(42).integers(0, len(g), (reps, len(g)))].sum(axis=1)
-    diff = lambda s: s[..., 0] / s[..., 1] - s[..., 2] / s[..., 3]
-    return diff(g.sum(axis=0)), *np.quantile(diff(t), [.025, .975])
+    def diff(s):  # NaN when a draw keeps no candidate: too little data for a bound
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.where(s[..., 1] > 0, s[..., 0] / s[..., 1], np.nan) - s[..., 2] / s[..., 3]
+    v = diff(t)
+    return float(diff(g.sum(axis=0))), *((np.nan, np.nan) if np.isnan(v).any() else np.quantile(v, [.025, .975]))
 
 
 def lost_days(d, excluded):
@@ -41,11 +44,14 @@ def lost_days(d, excluded):
 
 
 def adopt(diff, high, lost, added_failures):
+    """NaN (too little data) never adopts."""
     return bool(diff < 0 and high < 0 and lost <= MAX_LOST_DAYS and added_failures <= 0)
 
 
 def trades(c, prices):
     """The rule's one-company sequence; each era with its own price file."""
+    if c.empty:
+        return pd.DataFrame(columns=["day", "ticker", "rank", "known", "failed", "net", "exit_day"])
     parts = [outcomes(z[["ticker", "rank", "day"]].reset_index(drop=True), p, p.index) for z, p in ((c[c["day"].dt.year < 2013], prices[0]), (c[c["day"].dt.year >= 2013], prices[1])) if len(z)]
     return sequence(pd.concat(parts, ignore_index=True))
 
