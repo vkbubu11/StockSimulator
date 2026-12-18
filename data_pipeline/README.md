@@ -89,3 +89,35 @@ membership.csv known mezőjét használd.
 és az egyező papírnapok arányát adja évenként és tőzsdénként. A kimaradó
 csoportokat külön egyeztesd a forrással. A full_validation mindig hamis,
 mert az egyezés önmagában a referencia teljességét nem bizonyítja.
+
+### Fejlesztési tanítóminta (#33)
+
+A projekt gyökeréből, a helyi data mappával futtasd az alábbi parancsokat.
+Új kimeneti mappát adj meg, a program nem ír felül meglévő mintát.
+
+```sh
+python research/universe_cases.py --price-proxy
+python -m data_pipeline.training data data/training-v1
+```
+
+A manifest.json verziót, bemeneti és kimeneti SHA-256 lenyomatokat, sémát,
+stratégiát és sorszámot tartalmaz. A két Parquet közös kulcsa (day, ticker).
+Csak a features.parquet rv, dv, dd, rank, vix oszlopai modellbemenetek.
+A címkék a labels.parquet fájlban vannak. A következő nyitástól hat naptári
+hónap áll rendelkezésre a költségekkel számolt nettó 10% elérésére.
+A target és expired egymás ellentétei ismert kimenetnél. A loss20 jelzi,
+ha a 20%-os esés előbb következett be. Bizonytalan napon belüli sorrendnél
+az ambiguous igaz és a loss20 hiányzik. Ezt a veszteségmodell külön szűrje.
+
+A még le nem járt ablak (pending) korai találatnál is kimarad, így nem csak
+a gyors nyertesek jelennek meg. Hiányos vagy hibás ár a lezárásig, illetve
+tízszeresnél nagyobb felfelé ugrás esetén a lejárt ablak unknown.
+A data_pipeline.training.splits(labels, first_year) év, tanító-, kalibráló-
+és tesztmaszkokat ad, kizárva a bizonytalan, nyitott és átfedő sorokat.
+A maszkokat az azonos sorrendű táblákra alkalmazd, átrendezés után előbb
+egyeztesd a kulcsokat. Az előfeldolgozást csak a tanító sorokon illeszd.
+
+A 2013 előtti döntésekhez a prices_9813, a későbbiekhez a prices_all
+tartozik. A történelmi tagság ismeretlen (membership=unknown). A ticker
+újrafelhasználása és túlélési torzítás miatt ez csak fejlesztési minta.
+A #31 szerinti igazolt tagságot és a #44 független tesztjét nem helyettesíti.
