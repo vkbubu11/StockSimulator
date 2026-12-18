@@ -68,6 +68,8 @@ időszakból csak a dokumentált napokat értékeld. Naplózd a hiányzó
 időszakokat, a letöltési időket, forrásverziókat és szűrőket.
 A fizetős CRSP csak a felhasználó külön döntésével jöhet szóba.
 
+A tagsági napokból indulj, hogy az árfolyam nélküliek is a nevezőben maradjanak.
+
 A helyi CSV formátuma dátum szerint rendezve, szintetikus példával
 
 ```csv
