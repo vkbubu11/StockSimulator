@@ -121,3 +121,34 @@ A 2013 előtti döntésekhez a prices_9813, a későbbiekhez a prices_all
 tartozik. A történelmi tagság ismeretlen (membership=unknown). A ticker
 újrafelhasználása és túlélési torzítás miatt ez csak fejlesztési minta.
 A #31 szerinti igazolt tagságot és a #44 független tesztjét nem helyettesíti.
+
+A tanítóminta az első hiányzó kereskedési napnál megszakítja az eredmény
+követését. A próbakereskedési napló ilyenkor tovább figyel, ezért ugyanaz
+a jelzés a mintában ismeretlen, a naplóban később akár sikeres is lehet.
+
+### Piaci környezet (#37)
+
+`python -m data_pipeline.regimes data data/training-v1`
+
+A döntés zárásakor az S&P 500 előző 63 kereskedési napos hozamát,
+21 napos évesített szórását és az 50 napos átlaguk feletti papírok arányát
+használjuk. A szélesség nevezője csak a teljes 50 napos ablakkal rendelkező
+papírokból áll. A 2013-as forrásváltásnál az új fájl előzményeit használjuk.
+Évente az időrendi tanítórész egyedi döntési napjain becsüljük a küszöböket.
+A felső volatilitási kvartilis stress, egyébként a trend és szélesség egyaránt
+legalább medián esetén strong, mindkettő alatta weak, máskor mixed.
+Hiányzó mutató esetén unknown. Az állapot nap szerint kapcsolható a #33 soraihoz.
+
+A 2005-től induló fejlesztési tesztszeletek eredménye a #33 árfolyam-proxyn.
+A találat a nettó 10% elérése, a veszteség a cél előtti 20%-os esés gyakorisága.
+Az ismeretlen, illetve bizonytalan sorrendű esetek miatt a nevezők eltérnek.
+
+| Környezet | Összes sor | Ismert cél | Találat | Ismert sorrend | Veszteség |
+|---|---:|---:|---:|---:|---:|
+| mixed | 296540 | 287520 | 73,65% | 287455 | 26,67% |
+| stress | 339678 | 339675 | 83,00% | 339556 | 23,99% |
+| strong | 581873 | 554149 | 72,00% | 554012 | 24,51% |
+| weak | 271196 | 263921 | 76,35% | 263861 | 26,97% |
+
+Ezek egymással összefüggő jelöltek, ismeretlen történelmi tagsággal.
+A táblázatból nem következik a kiválasztott ajánlások pontossága.
