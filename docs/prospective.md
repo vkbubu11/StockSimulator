@@ -28,3 +28,26 @@ a találati intervallum [1 − ci felső, 1 − ci alsó]. Nulla hiba esetén is
 közöld az upper_episode pontos felső hibahatárt. A kevés független epizód
 és az elégtelen ügylettartomány bizonytalan eredmény. Egyetlen nyitott
 pozíció mellett a 200 ügylet három év alatt esetleg nem gyűlik össze.
+
+## A #44 rögzített mintája
+
+A #59 beolvasztó commitját és a naptár lenyomatát a
+`validation/plan44.py`, a 755 döntési napot a `validation/sessions44.txt`
+tartalmazza. Az első nap 2027-01-04, az utolsó 2030-01-03.
+A tervet a `python -c "from validation.plan44 import calendar; calendar()"`
+paranccsal lehet ellenőrizni. A kereskedési naptár módosulása esetén
+az eltérést ki kell vizsgálni. A korábbi tervet őrizzük meg.
+
+A `validation.plan44.assess(events, as_of)` a `paper.runner.records()`
+eseményeit várja, az értékelés legkorábbi napja 2030-07-04.
+A teljes ablak minden napjára végleges döntés kell, a pótolható adathiba
+önmagában nem döntés. A napló és a futtatott kód eredetét ettől függetlenül
+ellenőrizni kell. A függvény a naplózott stratégiaazonosítót ellenőrzi,
+a ténylegesen futtatott forráskódot ebből nem tudja igazolni.
+
+A 200-as minimum az egymást követő, elszámolt próbavételekre vonatkozik.
+Az ismeretlen eredmény az elsődleges becslésben kudarc. A párhuzamos
+jelölteket csak külön, feltáró elemzésben számoljuk. A minimum alatt
+az eredmény bizonytalan. A `minimum_trades_met` önmagában nem igazolja
+a 90%-os célt. A kockázati határokat, piaci környezeteket és a SPY-hoz
+viszonyított hozamot még külön értékelni kell.
