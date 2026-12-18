@@ -26,10 +26,12 @@ def with_distress(d, panel):
 
 
 def swaps(d, old, new):
-    """Az új modell a régihez képest: kiszűrt veszteség = a régi megtartotta, az új nem, és −20%-ot esett; elvesztett nyertes = ugyanez célba ért esetre."""
+    """Az új modell a régihez képest: kiszűrt veszteség = a régi megtartotta, az új nem, és −20%-ot esett; elvesztett nyertes = ugyanez olyan esetre,
+    amely 20%-os esés nélkül érte el a célt. Ismeretlen és eldönthetetlen kimenet egyikbe sem számít."""
     k = d["known"] & ~d["ambiguous"]
-    return {"filtered_losses": int((old & ~new & k & d["loss"]).sum()), "lost_winners": int((old & ~new & k & ~d["failed"]).sum()),
-            "added_losses": int((~old & new & k & d["loss"]).sum()), "regained_winners": int((~old & new & k & ~d["failed"]).sum())}
+    win = k & ~d["failed"] & ~d["loss"]
+    return {"filtered_losses": int((old & ~new & k & d["loss"]).sum()), "lost_winners": int((old & ~new & win).sum()),
+            "added_losses": int((~old & new & k & d["loss"]).sum()), "regained_winners": int((~old & new & win).sum())}
 
 
 def main():
@@ -79,7 +81,7 @@ def main():
           "2. **A nagy és erős cégeknél a szabály csak negatív saját tőkét talál** (jellemzően részvény-visszavásárlás miatt, kevés készpénzű jelölt ott nincs). Ezeknél gyakoribb az átmeneti −20%-os esés (21,0% a 12,6% helyett; 2021–2026-ban 57 esetből 52,6%), de a hibahatár nagyon széles, és a végleges kudarc nem gyakoribb (3,8%). Csődjelnek ez nem tekinthető.",
           "3. **Mindez ugyanezen adatok átnézése után derült ki.** Kizáró szabály csak akkor lehet belőle, ha a #42-ben előre rögzítve, időrendben is megáll, és a #44 érintetlen mintáján is.", "",
           "**A bővített logisztikus modell új súlyai** (napi rangsor; pozitív = kockázatosabb): " + ", ".join(f"{k} {w[k]:+.2f}".replace(".", ",") for k in EXTRA) + ".", "",
-          "A „kiszűrt veszteség / elvesztett nyertes” nettó szám: a régi modellhez képest ennyivel kevesebb nagy esés és ennyivel kevesebb célba ért eset maradt a megtartottak között, azonos lefedettségnél."]
+          "A „kiszűrt veszteség / elvesztett nyertes” nettó szám: a régi modellhez képest ennyivel kevesebb nagy esés és ennyivel kevesebb, esés nélkül célba ért eset maradt a megtartottak között, azonos lefedettségnél."]
     out = HERE / "reports" / "veszteseg_bovitett.md"
     out.write_text("\n".join(L) + "\n", encoding="utf-8", newline="\n")
     print(out.read_text(encoding="utf-8"))

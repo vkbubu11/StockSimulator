@@ -18,7 +18,7 @@ EPOCH = pd.Timestamp("1970-01-01")
 class LossExtended(unittest.TestCase):
     def test_gap_and_double_touch_follow_the_shared_rule(self):
         # gap down through the loss level, then the target the same day: the open decides; touching both mid-day is undecidable
-        event, _, _ = first_passage([[100, 112], [100, 112]], [[99, 75], [99, 85]], 110, 80, [[100, 78], [100, 100]])
+        event, _, _ = first_passage([[100, 112], [100, 112]], [[99, 75], [99, 79]], 110, 80, [[100, 78], [100, 100]])
         self.assertEqual(event.tolist(), [LOSS, AMBIGUOUS])
         self.assertEqual(first_passage([[100, 112]], [[99, 85]], 110, 80, [[100, 111]])[0].tolist(), [TARGET])
 

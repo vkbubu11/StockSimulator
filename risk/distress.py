@@ -40,9 +40,9 @@ def panel(facts, events, data_end):
 
 
 def distress_inputs(equity, cash, cfo_t):
-    """Negative equity, and how many quarters the cash lasts at the yearly operating burn (40 = no burn)."""
+    """Negative equity, and how many quarters the cash lasts at the yearly operating burn (40 = no burn, missing if cash or cash flow is unknown)."""
     return pd.DataFrame({"neg_equity": (equity < 0).astype(float).where(equity.notna()),
-                         "runway": (cash / (-cfo_t / 4)).where(cfo_t < 0, 40.).clip(upper=40.)})
+                         "runway": (cash / (-cfo_t / 4)).where(cfo_t < 0, 40.).clip(upper=40.).where(cash.notna() & cfo_t.notna())})
 
 
 def simple_rule(p):

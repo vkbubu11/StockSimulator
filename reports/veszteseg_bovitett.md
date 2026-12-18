@@ -11,11 +11,11 @@ Készíti: `python research/downside_cases.py`, majd `python research/loss_exten
 | Modell | Lefedettség | Veszteség a megtartottak közt | Kiszűrt veszteség / elvesztett nyertes a régihez képest | Különbség a régihez (95%) |
 |---|---|---|---|---|
 | régi (#7, logisztikus) | 75,0% | 21,7% | – | – |
-| bővített, logisztikus | 75,0% | 21,6% | +87 / -76 | -0,1 (-0,3 – +0,1) |
-| bővített, döntési fák | 75,0% | 22,4% | -654 / +53 | +0,7 (+0,0 – +1,0) |
+| bővített, logisztikus | 75,0% | 21,6% | +37 / -40 | -0,0 (-0,2 – +0,1) |
+| bővített, döntési fák | 75,0% | 22,5% | -821 / +742 | +0,8 (+0,1 – +1,3) |
 | régi (#7, logisztikus) | 50,0% | 20,6% | – | – |
-| bővített, logisztikus | 50,0% | 20,7% | -41 / +27 | +0,1 (-0,1 – +0,4) |
-| bővített, döntési fák | 50,0% | 21,6% | -594 / -192 | +0,9 (-0,0 – +1,3) |
+| bővített, logisztikus | 50,0% | 20,6% | +6 / -9 | -0,0 (-0,1 – +0,2) |
+| bővített, döntési fák | 50,0% | 22,2% | -989 / +936 | +1,5 (+0,3 – +2,2) |
 
 **Csak a #32 egyszerű szabálya** (különbség a többi jelölthöz, epizódonkénti 95%-os határral):
 
@@ -32,11 +32,11 @@ Készíti: `python research/downside_cases.py`, majd `python research/loss_exten
 | Modell | Lefedettség | Veszteség a megtartottak közt | Kiszűrt veszteség / elvesztett nyertes a régihez képest | Különbség a régihez (95%) |
 |---|---|---|---|---|
 | régi (#7, logisztikus) | 75,0% | 13,5% | – | – |
-| bővített, logisztikus | 75,0% | 13,4% | +4 / -1 | -0,1 (-0,9 – +0,9) |
-| bővített, döntési fák | 75,0% | 13,1% | +17 / -12 | -0,4 (-1,9 – +0,2) |
+| bővített, logisztikus | 75,0% | 13,3% | +8 / -8 | -0,2 (-0,9 – +0,3) |
+| bővített, döntési fák | 75,0% | 13,6% | -3 / +11 | +0,1 (-1,0 – +0,8) |
 | régi (#7, logisztikus) | 50,0% | 13,3% | – | – |
-| bővített, logisztikus | 50,0% | 12,3% | +27 / -31 | -1,0 (-1,2 – +0,0) |
-| bővített, döntési fák | 50,0% | 14,4% | -27 / -5 | +1,0 (-3,5 – +2,0) |
+| bővített, logisztikus | 50,0% | 12,3% | +26 / -33 | -1,0 (-1,2 – +0,0) |
+| bővített, döntési fák | 50,0% | 14,2% | -23 / +33 | +0,9 (-3,3 – +1,7) |
 
 **Csak a #32 egyszerű szabálya** (különbség a többi jelölthöz, epizódonkénti 95%-os határral):
 
@@ -52,11 +52,11 @@ Készíti: `python research/downside_cases.py`, majd `python research/loss_exten
 | Modell | Lefedettség | Veszteség a megtartottak közt | Kiszűrt veszteség / elvesztett nyertes a régihez képest | Különbség a régihez (95%) |
 |---|---|---|---|---|
 | régi (#7, logisztikus) | 75,0% | 18,8% | – | – |
-| bővített, logisztikus | 75,0% | 19,0% | -2 / +2 | +0,2 (-1,7 – +1,3) |
-| bővített, döntési fák | 75,0% | 18,4% | +3 / +2 | -0,4 (-2,4 – +0,8) |
+| bővített, logisztikus | 75,0% | 18,6% | +1 / -1 | -0,1 (-1,7 – +0,5) |
+| bővített, döntési fák | 75,0% | 18,9% | -1 / +1 | +0,1 (-2,1 – +1,3) |
 | régi (#7, logisztikus) | 50,0% | 20,8% | – | – |
-| bővített, logisztikus | 50,0% | 20,6% | +1 / -2 | -0,2 (-0,4 – +0,0) |
-| bővített, döntési fák | 50,0% | 19,9% | +5 / -7 | -0,9 (-6,6 – +3,3) |
+| bővített, logisztikus | 50,0% | 20,6% | +1 / -1 | -0,2 (-0,4 – +0,0) |
+| bővített, döntési fák | 50,0% | 19,6% | +7 / -7 | -1,2 (-5,9 – +2,4) |
 
 **Csak a #32 egyszerű szabálya** (különbség a többi jelölthöz, epizódonkénti 95%-os határral):
 
@@ -71,6 +71,6 @@ Készíti: `python research/downside_cases.py`, majd `python research/loss_exten
 2. **A nagy és erős cégeknél a szabály csak negatív saját tőkét talál** (jellemzően részvény-visszavásárlás miatt, kevés készpénzű jelölt ott nincs). Ezeknél gyakoribb az átmeneti −20%-os esés (21,0% a 12,6% helyett; 2021–2026-ban 57 esetből 52,6%), de a hibahatár nagyon széles, és a végleges kudarc nem gyakoribb (3,8%). Csődjelnek ez nem tekinthető.
 3. **Mindez ugyanezen adatok átnézése után derült ki.** Kizáró szabály csak akkor lehet belőle, ha a #42-ben előre rögzítve, időrendben is megáll, és a #44 érintetlen mintáján is.
 
-**A bővített logisztikus modell új súlyai** (napi rangsor; pozitív = kockázatosabb): neg_equity -0,14, runway +0,18.
+**A bővített logisztikus modell új súlyai** (napi rangsor; pozitív = kockázatosabb): neg_equity -0,14, runway +0,16.
 
-A „kiszűrt veszteség / elvesztett nyertes” nettó szám: a régi modellhez képest ennyivel kevesebb nagy esés és ennyivel kevesebb célba ért eset maradt a megtartottak között, azonos lefedettségnél.
+A „kiszűrt veszteség / elvesztett nyertes” nettó szám: a régi modellhez képest ennyivel kevesebb nagy esés és ennyivel kevesebb, esés nélkül célba ért eset maradt a megtartottak között, azonos lefedettségnél.
