@@ -45,3 +45,33 @@ Tagsági adatok nélkül a `python research/universe_cases.py --price-proxy`
 csak diagnosztikai futás. A proxy_ előtagú fájlokban a tagság ismeretlen,
 a mai részvénylista nem helyettesíti a korábbit. A forrásból teljesen hiányzó
 árfolyamokat a kód nem tudja rekonstruálni.
+
+### Napi lefedettségi audit
+
+Lehetséges referencia a [CRSP US Stock Database](https://www.crsp.org/) saját
+licenccel, a szerződés szerinti helyi használatra. Nyers exportot ne ossz meg.
+A 1998-06-01 óta vizsgált időszak végét, a forrás kiadását, a piaci naptárt és
+a kivonat szűrőit rögzítsd helyben. A NYSE és NASDAQ törzsrészvények érvényes
+név- és tőzsdetörténetét (PERMNO, adott napi ticker, tőzsde) bontsd kereskedési
+napokra. A kivezetés az utolsó tagsági sorra kerüljön. A tagsági intervallumokból
+indulj, hogy az árfolyam nélküliek is a nevezőben maradjanak.
+
+A helyi CSV formátuma dátum szerint rendezve, szintetikus példával
+
+```csv
+date,id,ticker,exchange,matched,event,payout
+2010-01-04,1,ABC,NYSE,0,bankrupt,unknown
+2010-04-01,2,ABC,NYSE,1,,
+```
+
+A matched értéke csak akkor 1, ha a helyi árfolyamhoz az aznapi azonosító
+egyértelműen kapcsolható és a záróár pozitív, véges. A ticker önmagában kevés.
+A névváltozás megtartja az id-t, új kibocsátás külön id-t kap. A delisted
+és bankrupt végleges kivezetés, a known igazolt nulla kifizetés is lehet.
+A hiányzó kifizetés ismeretlen. Ezek utólagos auditadatok, döntésre a
+membership.csv known mezőjét használd.
+
+`python -m data_pipeline.coverage data/panel.csv` a bemenet SHA-256 lenyomatát
+és az egyező papírnapok arányát adja évenként és tőzsdénként. A kimaradó
+csoportokat külön egyeztesd a forrással. A full_validation mindig hamis,
+mert az egyezés önmagában a referencia teljességét nem bizonyítja.
