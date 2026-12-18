@@ -19,6 +19,16 @@ class Events(unittest.TestCase):
                           pd.Series(pd.to_datetime(["2024-01-03", "2024-01-03", "2024-01-06", "2024-01-03"])), S)
         self.assertEqual([str(S[i].date()) for i in k], ["2024-01-03", "2024-01-04", "2024-01-08", "2024-01-04"])
 
+    def test_early_close(self):
+        s = pd.bdate_range("2024-11-25", periods=10)
+        k = known_session(pd.Series(pd.to_datetime(["2024-11-29 12:59", "2024-11-29 14:00", "2024-11-27 14:00"])), pd.Series(pd.to_datetime(["2024-11-29"] * 2 + ["2024-11-27"])), s)
+        self.assertEqual([str(s[i].date()) for i in k], ["2024-11-29", "2024-12-02", "2024-11-27"])
+
+    def test_duplicate_news_day_is_refused(self):
+        news = pd.DataFrame({"date": ["2024-01-10"] * 2, "ticker": "A", "n": 1, "sent_sum": 1.})
+        with self.assertRaises(ValueError):
+            features(pd.DataFrame({"day": S[[8]], "ticker": "A"}), filings(), news, S)
+
     def test_amendment_and_duplicate_do_not_change_the_past(self):
         f = filings(("A", "8-K", "2.02", "x1", "2024-01-10", "2024-01-10 08:00"), ("A", "8-K", "2.02", "x1", "2024-01-10", "2024-01-10 08:00"),
                     ("A", "8-K/A", "2.02", "x2", "2024-02-01", "2024-02-01 08:00"))

@@ -50,6 +50,7 @@ def main():
     L = ["# Céges események és hírek hatása", "", "Készíti: `python research/event_data.py`, majd `python research/event_report.py`. Esetek: a #33 mintájának jeles napi, volatilis, likvid jelöltjei.", "",
          "**Időbélyeg:** a SEC befogadási ideje; 16:00 (New York) után vagy tőzsdeszünnapon beadott bejelentés csak a következő tőzsdenap zárásától számít. A módosítás (…/A) nem írja át az eredeti eseményt, ugyanaz a beadás egyszer számít. "
          "A hír napja ismert, az órája nem, ezért a következő tőzsdenaptól számít.", "", "## Lefedettség", "",
+         "- **A ticker → CIK megfeleltetés a SEC mai listájából jön.** Ha egy tickert korábban más cég használt, a régi döntésekhez az új cég beadásai kerülhetnek; ezt ingyenes forrásból nem tudjuk teljesen kizárni (#31).",
          f"- SEC-beadás a jelölt cégre: {pct(have[late].mean())} (2016 óta), {pct(have.mean())} (mindig). A 8-K tételszámai 2004 augusztusa óta léteznek.",
          f"- Hír az előző 5 napban: a jelöltek {int((E['news_5'] > 0).sum())} esetében. Az ingyenes hírminta (FNSPID, 2018–2023) {news['ticker'].nunique()} céget fed le, ezek közül {len(set(news['ticker']) & set(d['ticker']))} volt valaha jelölt; a hírek hatása ezért ezen a cégkörön nem mérhető.", "",
          "## Egy-egy esemény mellett (2016 óta, ismert kimenetű jelöltek)", "", "| Esemény | Jelölt | Elérte a célt | −20% előbb |", "|---|---|---|---|"]
