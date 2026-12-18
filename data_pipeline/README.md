@@ -45,3 +45,47 @@ Tagsági adatok nélkül a `python research/universe_cases.py --price-proxy`
 csak diagnosztikai futás. A proxy_ előtagú fájlokban a tagság ismeretlen,
 a mai részvénylista nem helyettesíti a korábbit. A forrásból teljesen hiányzó
 árfolyamokat a kód nem tudja rekonstruálni.
+
+### Napi lefedettségi audit
+
+Csak ingyenes adatokat használunk. A [Nasdaq Trader szimbólumlistáiból](https://www.nasdaqtrader.com/trader.aspx?id=symboldirdefs)
+(nasdaqlisted.txt és otherlisted.txt) a felhasználási feltételek szerint
+naponta ments helyi, dátumozott pillanatképet. Szűrd ki a tesztpapírokat
+és ETF-eket, ellenőrizd a tőzsdét és a törzsrészvény besorolást.
+A [SEC tickerlistája](https://www.sec.gov/files/company_tickers.json)
+a kibocsátó CIK-jét adja. Egy CIK-hez több részvényosztály tartozhat,
+ezért az id a CIK, a stabil részvényosztály-azonosító és a kibocsátási
+sorozat együttese legyen. Azonos ticker másik CIK-kel új id-t kap.
+A bizonytalan megfeleltetés maradjon matched=0.
+
+Az [EDGAR keresőben](https://www.sec.gov/edgar/search/) ellenőrizd a
+Form 25 és 25-NSE kivezetési bejelentéseket és a 8-K 1.03 csődeseményeket.
+A csődbejelentés önmagában nem bizonyít kivezetést vagy nulla kifizetést.
+A hatály és a közzététel napját külön rögzítsd. Tartsd be a
+[SEC hozzáférési szabályait](https://www.sec.gov/developer).
+A mai listával ne tölts vissza korábbi éveket. Az 1998-06-01-től vizsgált
+időszakból csak a dokumentált napokat értékeld. Naplózd a hiányzó
+időszakokat, a letöltési időket, forrásverziókat és szűrőket.
+A fizetős CRSP csak a felhasználó külön döntésével jöhet szóba.
+
+A tagsági napokból indulj, hogy az árfolyam nélküliek is a nevezőben maradjanak.
+
+A helyi CSV formátuma dátum szerint rendezve, szintetikus példával
+
+```csv
+date,id,ticker,exchange,matched,event,payout
+2010-01-04,1,ABC,NYSE,0,bankrupt,unknown
+2010-04-01,2,ABC,NYSE,1,,
+```
+
+A matched értéke csak akkor 1, ha a helyi árfolyamhoz az aznapi azonosító
+egyértelműen kapcsolható és a záróár pozitív, véges. A ticker önmagában kevés.
+A névváltozás megtartja az id-t, új kibocsátás külön id-t kap. A delisted
+és bankrupt végleges kivezetés, a known igazolt nulla kifizetés is lehet.
+A hiányzó kifizetés ismeretlen. Ezek utólagos auditadatok, döntésre a
+membership.csv known mezőjét használd.
+
+`python -m data_pipeline.coverage data/panel.csv` a bemenet SHA-256 lenyomatát
+és az egyező papírnapok arányát adja évenként és tőzsdénként. A kimaradó
+csoportokat külön egyeztesd a forrással. A full_validation mindig hamis,
+mert az egyezés önmagában a referencia teljességét nem bizonyítja.
