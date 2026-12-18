@@ -6,7 +6,13 @@ import hashlib
 import json
 from pathlib import Path
 
-EXCHANGES = {"0000876661": "NYSE", "0001354457": "NASDAQ"}
+EXCHANGES = {
+    "0000876661": "NYSE",
+    "0001354457": "NASDAQ",
+    "0001143313": "NYSE_AMERICAN",
+    "0001143362": "NYSE_ARCA",
+    "0001417835": "CBOE_BZX",
+}
 
 
 def read_pages(pages, start, end):

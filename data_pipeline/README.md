@@ -169,7 +169,12 @@ python -m data_pipeline.notices 2024-01-01 2024-01-31 data/notices.json data/sec
 A tesztelt válasz SHA-256 lenyomata
 `bd1957bb0913a4beca9efe7e98979dd580aaa1954408cb63600cfb4fdef41c5f`.
 Az 51 egyedi 25-NSE beadványból a tőzsde CIK-je alapján 13 Nasdaq,
-24 NYSE, 14 egyéb vagy bizonytalan. A csoportosítás éve a beadás éve.
+24 NYSE, 5 NYSE American, 5 NYSE Arca és 4 Cboe BZX.
+A három további piac azonosítóját az EDGAR válaszában a
+`display_names` mezőben szereplő név és CIK alapján ellenőriztük
+(sorrendben 0001143313, 0001143362 és 0001417835).
+Ha nincs vagy több ismert tőzsde van, a besorolás `OTHER_OR_UNKNOWN`.
+A csoportosítás éve a beadás éve.
 Mind az 51 kifizetés ismeretlen ebből a forrásból. A beadvány érinthet
 más értékpapírt is, így a számokból nem következik a megszűnt cégek száma.
 
