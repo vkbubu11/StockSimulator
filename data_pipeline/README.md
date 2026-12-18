@@ -152,3 +152,29 @@ Az ismeretlen, illetve bizonytalan sorrendű esetek miatt a nevezők eltérnek.
 
 Ezek egymással összefüggő jelöltek, ismeretlen történelmi tagsággal.
 A táblázatból nem következik a kiválasztott ajánlások pontossága.
+
+### Tőzsdei kivezetési bejelentések (#31)
+
+Az [EDGAR 2024. januári keresésének](https://efts.sec.gov/LATEST/search-index?forms=25-NSE&dateRange=custom&startdt=2024-01-01&enddt=2024-01-31)
+JSON-válaszát mentsd a figyelmen kívül hagyott data mappába.
+A SEC hozzáférési szabályai szerint használd. Egy futásban egyetlen
+időszak összes találati oldalát add meg. Nagyobb lekérdezésnél a következő
+oldalon a from paraméter az előző oldalak összes találatának száma.
+Korlátozott vagy változó találatszám esetén szűkítsd az időszakot.
+
+```sh
+python -m data_pipeline.notices 2024-01-01 2024-01-31 data/notices.json data/sec25.json
+```
+
+A tesztelt válasz SHA-256 lenyomata
+`bd1957bb0913a4beca9efe7e98979dd580aaa1954408cb63600cfb4fdef41c5f`.
+Az 51 egyedi 25-NSE beadványból a tőzsde CIK-je alapján 13 Nasdaq,
+24 NYSE, 14 egyéb vagy bizonytalan. A csoportosítás éve a beadás éve.
+Mind az 51 kifizetés ismeretlen ebből a forrásból. A beadvány érinthet
+más értékpapírt is, így a számokból nem következik a megszűnt cégek száma.
+
+A kimenet helyi ellenőrzőlista. Az accession azonosítja a dokumentumot,
+az issuer csak egyértelmű második CIK esetén szerepel értékkel.
+A 25-NSE mellett további bejelentések (például Form 25) is szükségesek.
+A hatálynapot és a sorozatot külön ellenőrizd a tagsági panelhez.
+A beadási dátum nem használható automatikus eladási dátumként.
