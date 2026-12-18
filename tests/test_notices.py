@@ -24,6 +24,16 @@ class Notices(unittest.TestCase):
         self.assertIsNone(records[0]["payout"])
         self.assertEqual([g["exchange"] for g in summary(records)], ["NYSE", "NASDAQ"])
 
+    def test_additional_venues(self):
+        for cik, venue in [("0001143313", "NYSE_AMERICAN"), ("0001143362", "NYSE_ARCA"),
+                           ("0001417835", "CBOE_BZX")]:
+            with self.subTest(venue=venue):
+                row, = self.read(page("a", ["0000000001", cik]))
+                self.assertEqual((row["exchange"], row["issuer"]), (venue, "0000000001"))
+                mixed, = self.read(page("b", [cik, "0000876661"]))
+                self.assertEqual(mixed["exchange"], "OTHER_OR_UNKNOWN")
+                self.assertIsNone(mixed["issuer"])
+
     def test_ambiguous(self):
         for ids in ([], ["0000876661", "0001354457"]):
             row, = self.read(page("a", ids))
