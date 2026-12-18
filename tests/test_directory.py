@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from data_pipeline.directory import HEADERS, audit
@@ -29,3 +30,23 @@ class DirectoryAudit(unittest.TestCase):
                       self.other.replace(b"ACT Symbol", b"Symbol"), self.other.replace(b"|Stock|", b"|")):
             with self.assertRaises(ValueError):
                 audit(self.nasdaq, other)
+
+    def test_issuer_candidates_are_not_security_matches(self):
+        source = dict(fields=["cik", "name", "ticker", "exchange"],
+                      data=[[1, "One", "abc", "Nasdaq"], [1, "One", "ABC", None],
+                            [2, "Two", "DEF", "NYSE"], [3, "Three", "DEF", "OTC"]])
+        result = audit(self.nasdaq, self.other, sec=json.dumps(source).encode())
+        self.assertFalse(result["full_validation"])
+        self.assertIn("sec", result["sha256"])
+        self.assertEqual(result["issuer_candidates"]["NASDAQ"], dict(unique=1, ambiguous=0, missing=0))
+        self.assertEqual(result["issuer_candidates"]["N"], dict(unique=0, ambiguous=1, missing=0))
+        source["data"] = source["data"][:1]
+        reduced = audit(self.nasdaq, self.other, sec=json.dumps(source).encode())
+        self.assertEqual(reduced["issuer_candidates"]["N"]["missing"], 1)
+        self.assertNotIn("issuer_candidates", audit(self.nasdaq, self.other))
+
+    def test_invalid_sec_data(self):
+        for rows in ([], [[True, "One", "ABC", None]], [[1, "One", "", None]]):
+            raw = json.dumps(dict(fields=["cik", "name", "ticker", "exchange"], data=rows))
+            with self.assertRaises(ValueError):
+                audit(self.nasdaq, self.other, sec=raw.encode())
