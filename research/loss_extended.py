@@ -60,7 +60,7 @@ def main():
                 k = select(z, risk, c)
                 kk = k & z["known"] & ~z["ambiguous"]
                 s = swaps(z, o, k)
-                diff = "–" if name.startswith("régi") else "{} ({} – {})".format(*map(pts, (lambda v: (v[0], *v[1]))(kept_difference(z.assign(loss=z["loss"] & ~z["ambiguous"]), k, o))))
+                diff = "–" if name.startswith("régi") else "{} ({} – {})".format(*map(pts, (lambda v: (v[0], *v[1]))(kept_difference(z.assign(known=z["known"] & ~z["ambiguous"]), k, o))))
                 L.append(f"| {name} | {pct(c)} | {pct(z.loc[kk, 'loss'].mean())} | " + ("–" if name.startswith("régi") else f"{s['filtered_losses'] - s['added_losses']:+d} / {s['lost_winners'] - s['regained_winners']:+d}") + f" | {diff} |")
         rule = simple_rule(z) == 1
         known = z["known"] & ~z["ambiguous"]

@@ -29,6 +29,13 @@ class LossExtended(unittest.TestCase):
         new = pd.Series([False, False, False, True, False])
         self.assertEqual(swaps(d, old, new), {"filtered_losses": 1, "lost_winners": 1, "added_losses": 0, "regained_winners": 0})
 
+    def test_difference_uses_the_same_cases_as_the_rate(self):
+        from downside_report import kept_difference
+        d = pd.DataFrame({"day": pd.to_datetime(["2020-03-02"] * 4), "loss": [True, False, True, False], "known": True, "ambiguous": [False, False, True, True]})
+        a, b = pd.Series([True, True, False, False]), pd.Series([True, True, True, True])
+        v, _ = kept_difference(d.assign(known=d["known"] & ~d["ambiguous"]), a, b)
+        self.assertAlmostEqual(v, 0)  # the undecidable rows drop out of both sides: .5 - .5
+
     def test_distress_known_only_after_filing(self):
         t = (DAYS[100] - EPOCH).days
         panel = pd.DataFrame({"ticker": "A", "date": DAYS[[101, 150]], "t": [t, t + 40], "equity": [-5., 10.], "cash": [10., 10.], "cfo_t": [-40., 8.]})
