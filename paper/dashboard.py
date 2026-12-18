@@ -1,0 +1,92 @@
+"""Read-only Streamlit view of the frozen paper account."""
+import sqlite3
+
+import pandas as pd
+
+from paper.runner import LOG, records
+from strategy.dashboard import last_close
+from strategy.execution import target_multiple, trade_dates
+from validation.holdout import FROZEN, FROZEN_ID, lower_bound
+from validation.monitor import MIN_TRADES
+
+REASONS = {
+    "missing_market": "Hiányzik a piaci adat.",
+    "no_signal": "A VIX a belépési küszöb alatt maradt.",
+    "no_candidate": "Egyetlen részvény sem felelt meg a szűrőknek.",
+    "late": "A vételi időablak már lezárult.",
+    "stale_scan": "Az előszűrés elavult vagy nem teljes.",
+    "missing_registry": "Hiányzik a részvénylista.",
+    "missing_scan_data": "Hiányoznak az előszűrés adatai.",
+    "invalid_scan": "Hibás vagy ismétlődő részvényadat.",
+    "holding": "A tőkét már leköti egy pozíció.",
+    "price_gap": "Hiányos az árfolyam, a pozíció még nincs lezárva.",
+}
+
+
+def snapshot(events, day, session):
+    current = [e for e in events if e.get("model_id") == FROZEN_ID and e.get("holdout") and e["day"] <= str(day.date())]
+    decisions = {e["day"]: e for e in current if e["kind"] == "decision"}
+    results = {e["day"]: e for e in current if e["kind"] == "result"}
+    buys = {k: e for k, e in decisions.items() if e["action"] == "buy"}
+    settled = [results[k]["status"] for k in buys if k in results]
+    n, hits = len(settled), settled.count("target")
+    view = dict(closed=n, hits=hits, unknown=settled.count("unknown"),
+                lower=lower_bound(hits, n) if n >= MIN_TRADES else None,
+                latest=max((e["day"] for e in current if e["kind"] != "result"), default="–"))
+    key = str(day.date())
+    event = decisions.get(key) or next((e for e in reversed(current)
+                                        if e["kind"] == "attempt" and e["day"] == key), None)
+    if not event:
+        return dict(view, message="Nincs friss döntés a lezárt kereskedési napra.")
+    view.update(scan=event.get("scan_date") or "–", recorded=event.get("recorded_at", "–"))
+    reason = REASONS.get(event.get("reason"), "Nincs értékelhető jelzés.")
+    if event["kind"] == "attempt":
+        return dict(view, message="Még nincs végleges döntés. " + reason)
+    if event["action"] != "buy":
+        view["message"] = "Nincs új vétel. " + reason
+    position = buys.get(event.get("open_day", key))
+    if position and position["day"] not in results:
+        start = pd.Timestamp(position["day"])
+        calendar = pd.date_range(start, start + pd.DateOffset(months=8), freq=session)
+        entry, end = trade_dates(start, calendar, FROZEN)
+        view.update(target=event.get("open_target"), ticker=position["ticker"], entry=entry.date(), deadline=end.date(),
+                    reference=position["close"] * target_multiple(FROZEN))
+    return view
+
+
+def show(st, session, path=LOG):
+    st.header("Napi döntés · próbakereskedés")
+    st.warning("A 90%-os találati arány nem igazolt. A szabály nem ad egyedi célár- vagy veszteségi valószínűséget.")
+    day = last_close(pd.Timestamp.now(tz="UTC"), session)
+    try:
+        v = snapshot(records(path) if path.is_file() else [], day, session)
+    except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
+        st.error("A próbakereskedési napló nem olvasható. Nincs ellenőrizhető döntés.")
+    else:
+        st.caption(f"Utolsó lezárt nap {day.date()} · Legutóbbi naplózott nap {v['latest']}")
+        if "scan" in v:
+            st.caption(f"Előszűrés {v['scan']} · Naplózás {v['recorded']}")
+        if "message" in v:
+            st.info(v["message"])
+        if "ticker" in v:
+            st.subheader(f"Szimulált pozíció · {v['ticker']}")
+            a, b, c = st.columns(3)
+            a.metric("Tervezett nyitás", str(v["entry"]))
+            if v["target"] is not None:
+                b.metric("Nettó +10% · célár", f"{v['target']:.2f} USD")
+            else:
+                b.metric("Indikatív célár · nettó +10%", f"{v['reference']:.2f} USD")
+            c.metric("Lejárat", str(v["deadline"]))
+            if v["target"] is None:
+                st.caption(f"A becslés a jelzés napi záróárból indul. A tényleges célár a nyitóár {target_multiple(FROZEN):.6f}-szorosa, mindkét díjjal számolva.")
+        n = v["closed"]
+        st.write(f"Lezárt próbák száma {n} · Célárat elért {v['hits']} · Ismeretlen kimenet {v['unknown']}")
+        if v["lower"] is None:
+            st.info(f"Kevés lezárt próba. Legalább {MIN_TRADES} után jelenik meg az arány.")
+        else:
+            st.write(f"Találati arány {v['hits']/n:.1%} · Egyoldali 95%-os alsó határ {v['lower']:.1%}")
+            st.caption("Az ismeretlen kimenet sikertelennek számít. A határ független ügyleteket feltételez.")
+    st.subheader("Történelmi ellenőrzés · NYSE")
+    st.write("Egyszerre egy pozícióval 14 ügyletből 12 érte el a nettó +10%-ot hat hónapon belül (85,7%). Az egyoldali 95%-os alsó határ 61,5%.")
+    st.write("A 2 646 egymással átfedő jelölt 13,8%-ánál legalább 20%-os esés következett be a célár vagy a lejárat előtt.")
+    st.caption("Forrás: reports/validation.md · A múltbeli gyakoriság nem egyedi előrejelzés.")
