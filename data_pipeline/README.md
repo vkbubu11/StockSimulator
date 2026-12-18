@@ -48,13 +48,25 @@ a mai részvénylista nem helyettesíti a korábbit. A forrásból teljesen hiá
 
 ### Napi lefedettségi audit
 
-Lehetséges referencia a [CRSP US Stock Database](https://www.crsp.org/) saját
-licenccel, a szerződés szerinti helyi használatra. Nyers exportot ne ossz meg.
-A 1998-06-01 óta vizsgált időszak végét, a forrás kiadását, a piaci naptárt és
-a kivonat szűrőit rögzítsd helyben. A NYSE és NASDAQ törzsrészvények érvényes
-név- és tőzsdetörténetét (PERMNO, adott napi ticker, tőzsde) bontsd kereskedési
-napokra. A kivezetés az utolsó tagsági sorra kerüljön. A tagsági intervallumokból
-indulj, hogy az árfolyam nélküliek is a nevezőben maradjanak.
+Csak ingyenes adatokat használunk. A [Nasdaq Trader szimbólumlistáiból](https://www.nasdaqtrader.com/trader.aspx?id=symboldirdefs)
+(nasdaqlisted.txt és otherlisted.txt) a felhasználási feltételek szerint
+naponta ments helyi, dátumozott pillanatképet. Szűrd ki a tesztpapírokat
+és ETF-eket, ellenőrizd a tőzsdét és a törzsrészvény besorolást.
+A [SEC tickerlistája](https://www.sec.gov/files/company_tickers.json)
+a kibocsátó CIK-jét adja. Egy CIK-hez több részvényosztály tartozhat,
+ezért az id a CIK, a stabil részvényosztály-azonosító és a kibocsátási
+sorozat együttese legyen. Azonos ticker másik CIK-kel új id-t kap.
+A bizonytalan megfeleltetés maradjon matched=0.
+
+Az [EDGAR keresőben](https://www.sec.gov/edgar/search/) ellenőrizd a
+Form 25 és 25-NSE kivezetési bejelentéseket és a 8-K 1.03 csődeseményeket.
+A csődbejelentés önmagában nem bizonyít kivezetést vagy nulla kifizetést.
+A hatály és a közzététel napját külön rögzítsd. Tartsd be a
+[SEC hozzáférési szabályait](https://www.sec.gov/developer).
+A mai listával ne tölts vissza korábbi éveket. Az 1998-06-01-től vizsgált
+időszakból csak a dokumentált napokat értékeld. Naplózd a hiányzó
+időszakokat, a letöltési időket, forrásverziókat és szűrőket.
+A fizetős CRSP csak a felhasználó külön döntésével jöhet szóba.
 
 A helyi CSV formátuma dátum szerint rendezve, szintetikus példával
 
