@@ -1,5 +1,6 @@
 """Run python -m research.calibration_audit data/training-v1 with #33 inputs and #34 prices."""
 import argparse
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +16,7 @@ def estimates(d, outcome, first_year=FIRST_YEAR):
     """Two independent logistic baselines with #34 inputs. Never fit a rank as a probability."""
     if outcome not in ("target", "loss20"):
         raise ValueError("Expected a binary event")
-    valid = (d.known & d[outcome].notna()).to_numpy(bool)
+    valid = (d.known & ~d.ambiguous & d[outcome].notna()).to_numpy(bool)
     weight = 1 / d.groupby("day").ticker.transform("size")
     blocks = []
     for year, train, cal, test in walk_forward(d.day, d.deadline, first_year):
@@ -59,6 +60,7 @@ def report(d):
              "A #34 logisztikus modelljét két eseményre külön tanítjuk. A második a −20% célár előtti elérésének alapmodellje, a #36 bővítése nélkül.",
              "A tesztévet megelőző két évben induló, addig lezárt eseteken Platt-kalibrálást végzünk. A tanítás csak ennél korábban lezárt eseteket használ.",
              "A #33 történelmi részvénylistája közelítés. Ez fejlesztési mérés az összes szűrt jelöltön, a végső tesztminta érintetlen marad.",
+             "Ha a célár és a veszteséghatár érintési sorrendje eldönthetetlen, az eset csak az összesített darabszámban szerepel. Mindkét modell tanításából, kalibrálásából és értékeléséből kiesik.",
              "A sávok balról zártak, 100% is beleszámít. Az utolsó sor összesítés. A becslés és a tény az értékelhető esetekre vonatkozik.",
              "A 95%-os tartomány 4000 epizódonkénti újramintázásból származik. Két epizód vagy kétféle kimenet hiányában nem közlünk tartományt.", ""]
     for event in ("target", "loss20"):
@@ -68,8 +70,15 @@ def report(d):
         if k.empty:
             lines += ["Nincs értékelhető eset.", ""]
             continue
-        lines += [f"{z.day.min():%Y-%m-%d} – {z.day.max():%Y-%m-%d}. Brier előtte {brier(k.raw, k.actual):.5f}, utána {brier(k.calibrated, k.actual):.5f}. A kisebb érték jobb.", "",
-                  "| Sáv | Összes | Értékelhető | Epizód | Becslés | Tény | 95% |",
+        lines += [f"{z.day.min():%Y-%m-%d} – {z.day.max():%Y-%m-%d}. Brier előtte {brier(k.raw, k.actual):.5f}, utána {brier(k.calibrated, k.actual):.5f}. A kisebb érték jobb.", ""]
+        if event == "target":
+            high = k.calibrated >= .9
+            if high.any() and not high.all():
+                above = k.loc[high, "actual"].mean()
+                below = k.loc[~high, "actual"].mean()
+                if above <= below:
+                    lines += [f"A legalább 90%-os becslésű jelöltek találati aránya ({above:.2%}) ezen a mintán nem magasabb a többiekénél ({below:.2%}).", ""]
+        lines += ["| Sáv | Összes | Értékelhető | Epizód | Becslés | Tény | 95% |",
                   "|---|---:|---:|---:|---:|---:|---|"]
         for lo, hi, n, m, e, pred, obs, ci in bands(z):
             values = f"{pred:.2%} | {obs:.2%}" if m else "– | –"
@@ -80,6 +89,7 @@ def report(d):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     folder = parser.parse_args().folder
@@ -87,4 +97,4 @@ if __name__ == "__main__":
     labels = pd.read_parquet(folder / "labels.parquet")
     if not cases[["day", "ticker"]].equals(labels.loc[cases.index, ["day", "ticker"]].astype({"ticker": str})):
         raise ValueError("Feature and label keys differ")
-    print(report(cases.join(labels[["target"]])), end="")
+    print(report(cases.join(labels[["target", "ambiguous"]])), end="")
