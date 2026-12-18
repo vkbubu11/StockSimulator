@@ -63,8 +63,11 @@ def report(d):
              "Ha a célár és a veszteséghatár érintési sorrendje eldönthetetlen, az eset csak az összesített darabszámban szerepel. Mindkét modell tanításából, kalibrálásából és értékeléséből kiesik.",
              "A sávok balról zártak, 100% is beleszámít. Az utolsó sor összesítés. A becslés és a tény az értékelhető esetekre vonatkozik.",
              "A 95%-os tartomány 4000 epizódonkénti újramintázásból származik. Két epizód vagy kétféle kimenet hiányában nem közlünk tartományt.", ""]
-    for event in ("target", "loss20"):
-        z = estimates(d, event)
+    return render(lines, ((event, estimates(d, event)) for event in ("target", "loss20")))
+
+
+def render(lines, forecasts):
+    for event, z in forecasts:
         k = z.dropna(subset=["actual"])
         lines += [f"## {event}", ""]
         if k.empty:
