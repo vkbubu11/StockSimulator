@@ -1,4 +1,5 @@
 """Verify the archived #44 calendar and evaluate only completed paper decisions."""
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -22,22 +23,47 @@ def calendar(path=ARCHIVE):
     return days, stop
 
 
-def assess(events, as_of):
-    """One decision per session. Join results by decision day, including post-window exits."""
-    days, stop = calendar()
+def _index(events, days, stop):
     expected = set(days.strftime("%Y-%m-%d"))
-    decisions, results = {}, {}
+    decisions, results, attempts = {}, {}, set()
     for event in events:
         day = event["day"]
-        if not str(days[0].date()) <= day < str(stop.date()) or event["kind"] == "attempt":
+        if not str(days[0].date()) <= day < str(stop.date()):
             continue
-        if day not in expected or event["model_id"] != FROZEN_ID or not event["holdout"]:
+        if day not in expected or event["model_id"] != FROZEN_ID or event["holdout"] is not True:
             raise ValueError("Unexpected session or strategy")
+        if event["kind"] == "attempt":
+            attempts.add(day)
+            continue
         dest = {"decision": decisions, "result": results}[event["kind"]]
         if day in dest:
             raise ValueError("Duplicate event")
         dest[day] = event
-    if decisions.keys() != expected or any(d["action"] not in ("buy", "skip") for d in decisions.values()):
+    if any(d["action"] not in ("buy", "skip") for d in decisions.values()):
+        raise ValueError("Invalid decision")
+    return expected, decisions, results, attempts
+
+
+def coverage(events, through):
+    """Audit a snapshot through the last closed session without scoring any outcomes."""
+    cutoff = date.fromisoformat(through).isoformat()
+    days, stop = calendar()
+    if cutoff < str(days[0].date()):
+        return dict(expected=0, finalized=0, missing=[], attempt_only=[], late=[])
+    due = days[days.strftime("%Y-%m-%d") <= cutoff]
+    snapshot = (e for e in events if e["day"] <= cutoff and e["kind"] != "result")
+    expected, decisions, _, attempts = _index(snapshot, due, stop)
+    gaps = expected - decisions.keys()
+    return dict(expected=len(expected), finalized=len(decisions),
+                missing=sorted(gaps - attempts), attempt_only=sorted(gaps & attempts),
+                late=sorted(day for day, d in decisions.items() if d.get("reason") == "late"))
+
+
+def assess(events, as_of):
+    """One decision per session. Join results by decision day, including post-window exits."""
+    days, stop = calendar()
+    expected, decisions, results, _ = _index(events, days, stop)
+    if decisions.keys() != expected:
         raise ValueError("Incomplete decision log")
     buys = {day: d["ticker"] for day, d in decisions.items() if d["action"] == "buy"}
     if buys != {day: r["ticker"] for day, r in results.items()}:
