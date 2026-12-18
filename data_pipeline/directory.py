@@ -3,7 +3,7 @@ import argparse
 import hashlib
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
@@ -13,8 +13,25 @@ HEADERS = {
 }
 
 
-def audit(nasdaqlisted, otherlisted):
+def _issuers(raw):
+    source = json.loads(raw)
+    if source["fields"] != ["cik", "name", "ticker", "exchange"] or not source["data"]:
+        raise ValueError("Unexpected SEC ticker file")
+    issuers = defaultdict(set)
+    for cik, _, ticker, _ in source["data"]:
+        if (type(cik) is not int or not 0 < cik < 10**10
+                or not isinstance(ticker, str) or not ticker.strip()):
+            raise ValueError("Invalid SEC identity")
+        issuers[ticker.strip().upper()].add(cik)
+    return issuers
+
+
+def audit(nasdaqlisted, otherlisted, *, sec=None):
     counts, seen, hashes = Counter(), set(), {}
+    candidates = Counter()
+    if sec is not None:
+        hashes["sec"] = hashlib.sha256(sec).hexdigest()
+        issuers = _issuers(sec)
     stamp = None
     for name, raw in (("nasdaqlisted", nasdaqlisted), ("otherlisted", otherlisted)):
         hashes[name] = hashlib.sha256(raw).hexdigest()
@@ -41,15 +58,28 @@ def audit(nasdaqlisted, otherlisted):
                 raise ValueError("Unknown listing flag")
             group = "test" if test == "Y" else "etf" if etf == "Y" else "remaining"
             counts[venue, group] += 1
+            if group == "remaining" and sec is not None:
+                size = len(issuers.get(symbol, ()))
+                category = "missing" if not size else "unique" if size == 1 else "ambiguous"
+                candidates[venue, category] += 1
     groups = {venue: {key: counts[venue, key] for key in ("test", "etf", "remaining")}
               for venue in sorted({v for v, _ in counts})}
-    return dict(created=stamp.isoformat(), sha256=hashes, groups=groups,
-                rows=len(seen), full_validation=False)
+    report = dict(created=stamp.isoformat(), sha256=hashes, groups=groups,
+                  rows=len(seen), full_validation=False)
+    if sec is not None:
+        report["issuer_candidates"] = {
+            venue: {key: candidates[venue, key] for key in ("unique", "ambiguous", "missing")}
+            for venue in groups
+        }
+    return report
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    folder = parser.parse_args().folder
+    parser.add_argument("--sec", type=Path, help="Local SEC company_tickers_exchange.json")
+    args = parser.parse_args()
+    folder = args.folder
     print(json.dumps(audit((folder / "nasdaqlisted.txt").read_bytes(),
-                           (folder / "otherlisted.txt").read_bytes()), sort_keys=True))
+                           (folder / "otherlisted.txt").read_bytes(),
+                           sec=args.sec.read_bytes() if args.sec else None), sort_keys=True))
