@@ -48,8 +48,9 @@ def events(h, first=2009, last=2026):
 
 def facts(h):
     """Az ismert tételek minden cégre a tömeges csomagból (a fájl a letöltés után törlődik)."""
-    path = D / "companyfacts.zip"
+    path, mine = D / "companyfacts.zip", False
     if not path.exists():
+        mine = True
         with requests.get(BULK, headers=h, stream=True, timeout=600) as r:
             r.raise_for_status()
             with open(path, "wb") as f:
@@ -65,7 +66,8 @@ def facts(h):
     f = pd.concat(parts, ignore_index=True)
     for c in ("start", "end", "filed"):
         f[c] = pd.to_datetime(f[c], errors="coerce")
-    path.unlink()
+    if mine:  # only a file this run downloaded
+        path.unlink()
     return f.assign(val=f["val"].astype(float)).dropna(subset=["end", "filed"])
 
 

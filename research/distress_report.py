@@ -7,7 +7,7 @@ import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
-from risk.distress import HORIZON, RATIOS, caught, panel, simple_rule
+from risk.distress import RATIOS, caught, panel, simple_rule
 from sim import HERE
 from validation.splits import walk_forward
 
@@ -16,10 +16,11 @@ D, FIRST_YEAR = HERE / "data", 2014
 
 def model_risk(p):
     """Logisztikus regresszió évente, kizárólag a tesztév előtt lezárult, ismert kimenetű sorokból."""
-    x = p[list(RATIOS)].apply(lambda c: c.clip(*c.quantile([.01, .99]))).fillna(p[list(RATIOS)].median())
-    risk = pd.Series(np.nan, p.index)
+    raw, risk = p[list(RATIOS)], pd.Series(np.nan, p.index)
     for _, train, cal, test in walk_forward(p["day"], p["day"] + pd.Timedelta(days=365), FIRST_YEAR):
         fit = (train | cal) & p["known"].to_numpy()
+        low, high, mid = raw[fit].quantile(.01), raw[fit].quantile(.99), raw[fit].median()  # earlier rows only
+        x = raw.clip(low, high, axis=1).fillna(mid)
         if p.loc[fit, "event"].nunique() < 2:
             continue
         m = make_pipeline(StandardScaler(), LogisticRegression(C=.1, max_iter=1000, class_weight="balanced")).fit(x[fit], p.loc[fit, "event"])
@@ -38,13 +39,13 @@ def main():
     pct = lambda v: f"{100 * v:.1f}%".replace(".", ",")
     num = lambda v: f"{v:,}".replace(",", " ")
     L = ["# Csődkockázat a beadott pénzügyi számokból", "", "Készíti: `python research/distress_data.py`, majd `python research/distress_report.py`. Forrás: SEC companyfacts (minden XBRL-beadó, a megszűntek is) és 8-K bejelentések 1.03-as tétellel.", "",
-         f"**Esemény:** 1.03-as 8-K a döntés utáni {HORIZON} napban. **Ismeretlen:** nincs ilyen bejelentés, de a cég a következő évben semmilyen számot nem adott be. Döntés: a negyedéves számok első beadása utáni nap. Tesztévek {FIRST_YEAR}–, évente csak korábban lezárult sorokból tanulva.", "",
+         f"**Esemény:** 1.03-as 8-K a döntés utáni napoktól hat naptári hónapon belül. **Ismeretlen:** nincs ilyen bejelentés, de a cég a következő évben semmilyen számot nem adott be. Döntés: a negyedéves számok első beadása utáni nap. Tesztévek {FIRST_YEAR}–, évente csak korábban lezárult sorokból tanulva.", "",
          f"{num(len(p))} döntés, {num(p['cik'].nunique())} cég; csődbejelentés a 6 hónapban: {int(p['event'].sum())}, ismeretlen kimenet: {num(int((~p['known']).sum()))} ({pct((~p['known']).mean())}).", "",
          "**Következtetés** (kézzel írt, a 2026-12-18-i futás alapján)", "",
          "1. **Hat hónapos csőd ritka:** a legalább 2 milliárd dolláros eszközű cégeknél a döntések kb. 0,2%-át követte csődbejelentés.",
          "2. **Pénzügyi számokból csak zajosan jelezhető előre.** Az egyszerű szabály (negatív saját tőke vagy két negyedévnél rövidebb készpénz-kifutás) a csődök kb. felét előre jelzi, de a riasztások 98%-a téves. A logisztikus regresszió ugyanennyi riasztással nem jobb; a legkockázatosabb 1% a nagy cégeknél a csődök ötödét fogja meg, 96%-os téves riasztással.",
          "3. **A programnak ezért nem önálló kizáró szabály, hanem kiegészítő jelző lehet** a #36 veszteségmodelljében; ott kell mérni, hogy a −20%-os esések közül mennyit szűr ki, és hány nyertest veszít.",
-         "4. **Korlátok:** az 1.03-as 8-K-t leányvállalatok és alapok is beadják; csak XBRL-beadók szerepelnek (kb. 2009 óta); a csendben megszűnt cégek (10%) ismeretlenek, ezek egy része nem jelentett csődöt is takarhat.", ""]
+         "4. **Korlátok:** az 1.03-as 8-K-t leányvállalatok és alapok is beadják; csak XBRL-beadók szerepelnek (kb. 2009 óta); a csendben megszűnt cégek (2,4%) ismeretlenek, ezek egy része nem jelentett csődöt is takarhat.", ""]
     for title, m in (("Minden cég", pd.Series(True, t.index)), ("Legalább 500 millió USD eszköz", t["log_assets"] >= np.log(5e8)), ("Legalább 2 milliárd USD eszköz", t["log_assets"] >= np.log(2e9))):
         z = t[m]
         rule = caught(z, z["rule"] == 1)

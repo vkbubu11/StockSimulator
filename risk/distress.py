@@ -1,7 +1,7 @@
 """Financial distress from SEC filings (#32): ratios known from the day after a quarter is first filed, and a bankruptcy in the next six months.
 
-Event: an 8-K reporting item 1.03 (bankruptcy or receivership) within HORIZON days after the decision day.
-Unknown: no such 8-K, but the company filed no figures at all in the following year (acquired, deregistered or failed quietly).
+Event: an 8-K reporting item 1.03 (bankruptcy or receivership) after the decision day and at most six calendar months later.
+Unknown: no such 8-K, and the company filed no figures in the year after the decision day (acquired, deregistered or failed quietly).
 Rows after a company's first bankruptcy filing are left out. Later amendments never change a row: every figure is the first one filed.
 """
 import numpy as np
@@ -9,15 +9,15 @@ import pandas as pd
 
 from fundamentals import EPOCH, features
 
-HORIZON = 182
+HORIZON = pd.DateOffset(months=6)
 RATIOS = {"lev": "kötelezettség / eszköz", "neg_equity": "negatív saját tőke", "cash_assets": "készpénz / eszköz", "runway": "készpénz / negyedéves égetés (negyedév)",
           "cop": "működési cash flow / eszköz", "roa_t": "éves ROA", "issue": "részvényhígítás", "log_assets": "eszközök (log)"}
 
 
 def panel(facts, events, data_end):
     """facts: cik, item, start, end, val, filed (first filing of every figure); events: cik, filed. One row per (cik, decision day)."""
-    first = events.groupby("cik")["filed"].min()
-    last_filed = facts.groupby("cik")["filed"].max()
+    first = events.groupby("cik")["filed"].min().to_dict()
+    filed = {cik: np.sort(g.unique()) for cik, g in facts.groupby("cik")["filed"]}
     parts = []
     for cik, g in facts.groupby("cik"):
         feats, _ = features(g.rename(columns={"cik": "ticker"}), lambda d: 0.)
@@ -31,9 +31,10 @@ def panel(facts, events, data_end):
         bankrupt = first.get(cik)
         if bankrupt is not None:
             d = d[d["day"] <= bankrupt]
-        d["event"] = (bankrupt is not None) & ((pd.Series(bankrupt, d.index) - d["day"]).dt.days.between(0, HORIZON) if bankrupt is not None else False)
-        quiet = last_filed[cik] < d["day"] + pd.Timedelta(days=365)
-        d["known"] = d["event"] | ~quiet
+        d["event"] = (d["day"] < bankrupt) & (bankrupt <= d["day"] + HORIZON) if bankrupt is not None else False
+        f, day = filed[cik], d["day"].to_numpy()
+        later = np.searchsorted(f, (d["day"] + pd.Timedelta(days=365)).to_numpy(), "right") > np.searchsorted(f, day, "right")  # any filing in (day, day + 1 year]
+        d["known"] = d["event"] | later
         d["mature"] = d["day"] + pd.Timedelta(days=365) <= data_end  # the quiet test needs a full year
         parts.append(d)
     return pd.concat(parts, ignore_index=True).astype({"event": bool, "known": bool, "mature": bool})

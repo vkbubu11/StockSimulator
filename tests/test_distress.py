@@ -34,6 +34,17 @@ class Distress(unittest.TestCase):
         self.assertFalse(quiet["known"].iloc[-1])  # stopped filing: unknown, not a success
         self.assertTrue(quiet["known"].iloc[0])
 
+    def test_known_needs_a_filing_in_the_next_year(self):
+        f = facts(1)
+        late = pd.DataFrame([("cash", pd.NaT, Q[-1], 1., Q[-1] + pd.Timedelta(days=600), 1)], columns=f.columns)
+        p = panel(pd.concat([f, late]), pd.DataFrame(columns=["cik", "filed"]), pd.Timestamp("2030-01-01"))
+        self.assertFalse(p["known"].iloc[-1])  # the next filing came 560 days later: not within a year
+        self.assertTrue(p["known"].iloc[-2])  # the next quarter was filed 90 days later
+        e = pd.DataFrame({"cik": [1, 1], "filed": [Q[3] + pd.Timedelta(days=41), Q[3] + pd.Timedelta(days=41)]})
+        q = panel(f, e, pd.Timestamp("2030-01-01"))
+        self.assertFalse(q["event"].iloc[-1])  # a bankruptcy on the decision day itself is not after it
+        self.assertTrue(q["event"].iloc[-2])
+
     def test_amendment_does_not_rewrite_history(self):
         a, b = panel(facts(1), facts(1).iloc[:0][["cik", "filed"]], pd.Timestamp("2030-01-01")), panel(facts(1, amend=True), facts(1).iloc[:0][["cik", "filed"]], pd.Timestamp("2030-01-01"))
         pd.testing.assert_series_equal(a["cash_assets"], b["cash_assets"])
@@ -45,6 +56,20 @@ class Distress(unittest.TestCase):
         self.assertAlmostEqual(last.loc[1, "cash_assets"], .125)
         self.assertEqual(simple_rule(last).tolist(), [0, 1, 1, 0])
         self.assertEqual(last.loc[4, "runway"], 40)  # no burn
+
+    def test_scaling_uses_earlier_rows_only(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).parents[1] / "research"))
+        from distress_report import model_risk
+        r = np.random.default_rng(0)
+        days = pd.Timestamp("2011-01-03") + pd.to_timedelta(np.repeat(np.arange(0, 3650, 10), 20), unit="D")
+        p = pd.DataFrame({k: r.normal(0, 1, len(days)) for k in ("lev", "neg_equity", "cash_assets", "runway", "cop", "roa_t", "issue", "log_assets")}).assign(day=days, known=True)
+        p["event"] = p["lev"] + r.normal(0, 1, len(p)) > 2.5
+        a = model_risk(p)
+        b = model_risk(p.assign(lev=np.where(p["day"] >= "2019-01-01", p["lev"] * 1000, p["lev"])))
+        early = p["day"] < "2019-01-01"
+        pd.testing.assert_series_equal(a[early], b[early])  # a later extreme value changes no earlier forecast
 
     def test_caught(self):
         p = pd.DataFrame({"event": [True, True, False, False, False], "known": [True, True, True, True, False]})
