@@ -183,3 +183,21 @@ az issuer csak egyértelmű második CIK esetén szerepel értékkel.
 A 25-NSE mellett további bejelentések (például Form 25) is szükségesek.
 A hatálynapot és a sorozatot külön ellenőrizd a tagsági panelhez.
 A beadási dátum nem használható automatikus eladási dátumként.
+
+### A napi forráspár ellenőrzése (#31)
+
+A változatlan `nasdaqlisted.txt` és `otherlisted.txt` fájlt egy helyi
+mappába mentsd. A `python -m data_pipeline.directory data/2026-12-18`
+parancs a fájlokban szereplő létrehozási időt, a két SHA-256 lenyomatot
+és a tőzsdénkénti darabszámokat adja vissza. Eltérő létrehozási idő,
+hiányzó zárósor, váratlan fejléc, ismételt szimbólum vagy ismeretlen
+teszt- és ETF-jelölés esetén a feldolgozás leáll.
+
+A 2026-12-18 03:01 időbélyegű mintában 13 308 sorból 38 tesztpapír
+és további 5 881 ETF kiszűrése után 7 389 maradt. A tesztként is jelölt
+ETF csak a tesztek közé számít. A `remaining` oszlop Nasdaq esetén 4 280,
+az otherlisted eredeti Exchange kódjai szerint N 2 771, A 307, F 14,
+P 13, Z 4, M és V 0. A megmaradt sorok között más értékpapírtípusok is
+lehetnek. A létrehozási idő nem igazolja a kereskedési napot vagy az
+akkori hozzáférést. A fájlpár önmagában nem bizonyít teljes lefedettséget,
+történelmi tagságot, kivezetést vagy stabil részvényazonosságot.
