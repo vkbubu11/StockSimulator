@@ -70,3 +70,18 @@ döntéseké. A `missing` napokon nincs naplóbejegyzés a döntésről, az
 ami végleges döntésnek számít. A dátum a döntési napokat szűri a jelenlegi
 naplóban. Korábbi naplóállapotot nem rekonstruál. A vizsgálat nem olvas
 hozamokat és nem helyettesíti a záróértékelést.
+
+### Veszteségek a záróértékelésben
+
+Az `assess` eredményében a `losses` az ismert nettó hozamok számát
+(`known`), a negatívak számát (`negative`) és a legkisebb ismert nettó
+hozamot (`worst_net`) adja meg. A veszteséges ügyletek arányának két
+szélső értéke (`negative_rate_min`, `negative_rate_max`) az összes vételre
+vetítve az ismeretleneket előbb mind veszteségmentesnek, majd mind
+veszteségesnek veszi. Ez nem konfidenciaintervallum. Vétel nélkül mindkét
+arány, ismert hozam nélkül a legkisebb hozam is `None`.
+
+A `logged_drop20` azoknak az ismert eseteknek a száma, ahol a naplózott
+`held_drop` legalább 20%-os esést mutatott, akár nyereséges kilépés mellett.
+A hiányzó árfolyamok és a célár napján belüli bizonytalan sorrend miatt
+ebből önmagában nem dönthető el az 5%-os kockázati feltétel teljesülése.

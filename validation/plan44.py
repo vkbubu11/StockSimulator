@@ -1,5 +1,6 @@
 """Verify the archived #44 calendar and evaluate only completed paper decisions."""
 from datetime import date
+from math import isclose, isfinite
 from pathlib import Path
 
 import pandas as pd
@@ -59,6 +60,31 @@ def coverage(events, through):
                 late=sorted(day for day, d in decisions.items() if d.get("reason") == "late"))
 
 
+def _losses(results):
+    """Summarize logged outcomes only. Daily lows cannot establish intraday order."""
+    known, drops = [], []
+    for r in results:
+        net, drop = r.get("net"), r.get("held_drop")
+        if r["status"] == "unknown":
+            if net is not None or drop is not None:
+                raise ValueError("Unexpected return or drop for unknown outcome")
+            continue
+        if (any(type(x) not in (int, float) or not isfinite(x) for x in (net, drop))
+                or not -1 <= drop <= 0):
+            raise ValueError("Invalid logged return or drop")
+        if r["status"] == "target" and net < .10 and not isclose(net, .10, rel_tol=1e-12):
+            raise ValueError("Target below required net return")
+        known.append(net)
+        drops.append(drop)
+    losses = sum(x < 0 for x in known)
+    total = len(results)
+    missing = total - len(known)
+    return dict(known=len(known), negative=losses, worst_net=min(known, default=None),
+                negative_rate_min=losses / total if total else None,
+                negative_rate_max=(losses + missing) / total if total else None,
+                logged_drop20=sum(x <= -.20 or isclose(x, -.20, rel_tol=1e-12) for x in drops))
+
+
 def assess(events, as_of):
     """One decision per session. Join results by decision day, including post-window exits."""
     days, stop = calendar()
@@ -83,5 +109,6 @@ def assess(events, as_of):
     cases = pd.DataFrame(rows, columns=["day", "ticker", "status"])
     report = evaluate(cases, days, last_used=LAST_USED, as_of=as_of, model_sha=MODEL,
                       committed_at=STAMP, fingerprint=DIGEST)
+    report["losses"] = _losses(results.values())
     report["minimum_trades_met"] = len(cases) >= MIN_TRADES
     return report
