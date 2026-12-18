@@ -43,7 +43,7 @@ def forecasts(d):
     """Évente, csak a tesztév előtt lezárult ismert esetekből tanítva; a kalibráló blokk Platt-skálázza a pontszámot."""
     p = pd.DataFrame(np.nan, d.index, list(SETTINGS))
     for year, train, cal, test in splits(d, FIRST_YEAR):
-        test = test | ((d["day"].dt.year == year) & ~d["known"]).to_numpy()  # a choice may not depend on the later outcome
+        test = ((d["day"].dt.year == year) & (d["deadline"] < HOLDOUT_START)).to_numpy()  # every finished candidate of the year, known or not: a choice may not depend on the outcome
         if not test.any():
             continue
         w = 1 / d.groupby("day")["ticker"].transform("size").to_numpy()
@@ -68,6 +68,11 @@ def paired(a, b, reps=4000):
     return g[:, 0].sum() / g[:, 1].sum(), *np.quantile(t[:, 0] / t[:, 1], [.025, .975])
 
 
+def sequence(o):
+    """Egyszerre egy cég a teljes választott soron: az ismeretlen kimenetű vétel bukónak számít, és a határidejéig leköti a pénzt."""
+    return one_at_a_time(o.assign(failed=o["failed"].astype(bool) | ~o["known"].astype(bool)))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     d = pool(D / "training-v1")
@@ -85,18 +90,20 @@ def main():
     L = ["# A nettó +10%-os cél: gépi modellek a mostani szabály ellen", "", "Készíti: `python research/model_compare.py`, a #33 tanítómintájából. Csak jeles napok (VIX ≥ 24,5), volatilitás ≥ 80%, forgalom ≥ 1M USD. "
          f"Tesztévek {FIRST_YEAR}–2026: minden év modellje csak a korábban lezárult esetekből tanul (`data_pipeline.training.splits`), a kalibráló blokk Platt-skálázással ad valószínűséget. A 2026-12-18 utáni időszakot nem érinti.", "",
          f"**Azonos ajánlásszám:** minden módszer ugyanazokon a napokon választ egy céget, amelyeken a mostani szabálynak volt jelöltje ({len(rule_days)} nap).", "",
-         "| Módszer | Vétel | Ismeretlen | Elérte a célt | 95%-os határ | −20% előbb | Brier | Átlagos nettó | Egyszerre egy cég: bukó / ügylet | Bukó-különbség a szabályhoz, azonos napokon (95%) |", "|---|---|---|---|---|---|---|---|---|---|"]
+         "| Módszer | Vétel | Ismeretlen | Elérte a célt | 95%-os határ | −20% előbb | Brier | Átlagos nettó | Bukós epizód (felső korlát) | Egyszerre egy cég: bukó, ismeretlennel / ügylet | Bukó-különbség a szabályhoz, azonos napokon (95%) |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     pts = lambda v: f"{100 * v:+.1f}".replace(".", ",")
     base = None
     for name, c in choices.items():
         o = outcomes(c[["ticker", "rank", "ret3y", "day"]].assign(filter=True).reset_index(drop=True), prices, prices.index)
         k = o[o["known"].astype(bool)].astype({"failed": bool})
-        s, q = failure_summary(k), one_at_a_time(k)
+        s, q = failure_summary(k), sequence(o)
         prob = c["logistic" if "logisztikus" in name else "trees"].to_numpy()[o["known"].to_numpy(bool)] if "szabály" not in name else None
         L.append(f"| {name} | {len(o)} | {int((~o['known'].astype(bool)).sum())} | {pct(1 - s['rate'])} | {pct(1 - s['ci'][1])} – {pct(1 - s['ci'][0])} | {pct((k['first20'] == 'loss_first').mean())} | "
-                 + ("–" if prob is None else f"{brier(prob, ~k['failed']):.3f}".replace(".", ",")) + f" | {pct(k['net'].mean())} | {int(q['failed'].sum())} / {len(q)} | " + ("–" if base is None else "{} ({} – {})".format(*map(pts, paired(k, base)))) + " |")
+                 + ("–" if prob is None else f"{brier(prob, ~k['failed']):.3f}".replace(".", ",")) + f" | {pct(k['net'].mean())} | {s['failed_episodes']} / {s['episodes']} ({pct(s['upper_episode'])}) | {int(q['failed'].sum())} / {len(q)} | " + ("–" if base is None else "{} ({} – {})".format(*map(pts, paired(k, base)))) + " |")
         base = k if base is None else base
     known = t[t["known"]]
+    pending = int(((d["day"].dt.year >= FIRST_YEAR) & (d["deadline"] >= HOLDOUT_START)).sum())
+    L += ["", f"A még nyitott esetek ({pending:,}; határidejük 2026-12-18 utáni) kimaradnak. Az ismeretlen kimenetű választás a választáskor benne van; az egymás utáni sorban bukónak számít, és a határidejéig leköti a pénzt.".replace(",", " ", 1)]
     L += ["", "**Kalibráció a teljes tesztkörben** (minden jelölt, nem csak a választott):", "", "| Modell | Eset | Becsült átlag | Tényleges | Brier |", "|---|---|---|---|---|"]
     for kind, name in (("logistic", "logisztikus regresszió"), ("trees", "döntési fák")):
         L.append(f"| {name} | {len(known):,} | {pct(known[kind].mean())} | {pct((known['status'] == 'target').mean())} | ".replace(",", " ", 1) + f"{brier(known[kind], known['status'] == 'target'):.4f} |".replace(".", ","))

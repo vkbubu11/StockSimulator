@@ -9,7 +9,8 @@ import pandas as pd
 from risk.models import INPUTS, design, fit, load, save, score
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "research"))
-from model_compare import forecasts, pick  # noqa: E402
+from model_compare import forecasts, pick, sequence  # noqa: E402
+from validation.splits import HOLDOUT_START  # noqa: E402
 
 
 def cases(seed=0, years=range(2012, 2020), per=40):
@@ -44,6 +45,21 @@ class Models(unittest.TestCase):
         early = (d["day"].dt.year == 2016).to_numpy()
         self.assertTrue(a.loc[early].notna().all().all())
         pd.testing.assert_frame_equal(a.loc[early], b.loc[early])  # 2018 outcomes cannot reach the 2016 forecasts
+
+    def test_unknown_finished_cases_are_forecast_open_ones_are_not(self):
+        d = cases(years=range(2012, 2027))
+        d.loc[d["day"].dt.year == 2016, "known"] = False  # finished, outcome unknown
+        d.loc[d["day"] >= "2026-07-01", "deadline"] = HOLDOUT_START  # still open at the holdout
+        p, _ = forecasts(d)
+        self.assertTrue(p.loc[(d["day"].dt.year == 2016).to_numpy()].notna().all().all())
+        self.assertTrue(p.loc[(d["day"] >= "2026-07-01").to_numpy()].isna().all().all())
+
+    def test_unknown_purchase_blocks_the_next_one(self):
+        o = pd.DataFrame({"day": pd.to_datetime(["2020-03-02", "2020-03-20", "2020-09-10"]), "ticker": list("ABC"), "rank": 1., "known": [False, True, True], "failed": False,
+                          "exit_day": pd.to_datetime(["2020-09-02", "2020-03-25", "2020-09-20"])})
+        q = sequence(o)
+        self.assertEqual(q["ticker"].tolist(), ["A", "C"])  # B came while the unknown A still held the money
+        self.assertEqual(q["failed"].tolist(), [True, False])
 
     def test_pick_one_per_day_ties_by_ticker(self):
         d = pd.DataFrame({"day": pd.to_datetime(["2020-03-02"] * 3 + ["2020-03-03"]), "ticker": list("BAAC")})
