@@ -14,3 +14,12 @@ for period, models in data.items():
                             gross=t[6], target=t[5]=='target') for t in trades]
         }
 (root / 'History.json').write_text(json.dumps(archive, separators=(',', ':'), allow_nan=False))
+
+# The widget has no access to the full trade history or account data.
+summary = {}
+for key, series in archive.items():
+    if key.startswith("main-"):
+        end = series['days'][-1]
+        summary[key[5:]] = dict(date=end['date'], equity=end['equity'],
+                                count=len(series['trades']))
+(root / 'Summary.json').write_text(json.dumps(summary, indent=2, allow_nan=False))
