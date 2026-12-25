@@ -1,10 +1,42 @@
+from pathlib import Path
+import streamlit as st
+
+st.set_page_config(page_title="StockSimulator", layout="wide", initial_sidebar_state="auto")
+st.markdown("""<style>
+.block-container{padding-top:3.7rem;padding-bottom:2rem}
+[data-testid="stSidebar"]{border-right:1px solid #dfe5f1}
+[data-testid="stSidebar"] [role=radiogroup] label{padding:5px 8px;border-radius:8px}
+[data-testid="stSidebar"] [role=radiogroup] label:has(input:checked){background:#4164ed22}
+[data-testid="stMetric"]{padding:14px;border:1px solid #8899bb40;border-radius:14px}
+h1,h2,h3{letter-spacing:-.03em}
+</style>""",unsafe_allow_html=True)
+detail = st.query_params.get("detail")
+if not detail:
+    st.sidebar.markdown("### StockSimulator")
+    options = ["Eredmények", "Egy részvény", "Részvénykereső", "+5–10% / max 6 hónap", "Visszateszt", "Napi döntés"]
+    labels = ["Eredménytár", "Célárszámítás", "Részvénykereső", "5–10%-os célárak", "Új visszateszt", "Napi döntés"]
+    mode = st.sidebar.radio("Munkaterület", options, format_func=lambda x:labels[options.index(x)])
+    st.sidebar.divider()
+    if mode == "Eredmények":
+        st.sidebar.caption("Mentett szimulációk. Új számításhoz válassz másik munkaterületet.")
+        html = Path(__file__).with_name("StockSimulator.html").read_text(encoding="utf-8")
+        if hasattr(st, "iframe"):
+            st.iframe(html, height="content")
+        else:
+            import streamlit.components.v1 as components
+            components.html(html, height=1160, scrolling=True)
+        st.stop()
+    if mode == "Egy részvény":
+        st.title("Mekkora az esély a célár elérésére?")
+        st.caption("A bal oldalon add meg a részvényt, a célárat és a határidőt.")
+    st.sidebar.caption("Modellbecslés történeti adatokból. Oktatási célú szimuláció.")
+
 import datetime as dt
 from dataclasses import replace
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-import streamlit as st
 
 import calibrate
 from strategy.selection import select_snapshot, three_year_return
@@ -13,11 +45,6 @@ from sim import FEATURES, HERE, TRADING_DAY, WEIGHTS_FILE, analyze, calibrate_pr
 VOL_NAMES = {3: ["alacsony", "közepes", "magas"], 5: ["nagyon alacsony", "alacsony", "közepes", "magas", "nagyon magas"]}
 G_NAMES = ["legfeljebb 3%-os", "kb. 5%-os", "10–15%-os", "20–30%-os", "50% feletti"]
 
-st.set_page_config(page_title="Célár-valószínűség", layout="wide")
-st.title("Eléri-e a részvény a célárat?")
-st.caption("Monte Carlo szimuláció faktormodellel, GARCH-t és implikált volatilitással, makro- és céges eseményekkel, "
-           "múltbeli adatokon kalibrált tényezőkkel; hogy kell-e az esélyeket korrigálni, azt a visszamérés dönti el. "
-           "Oktatási célú becslés, nem befektetési tanács.")
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -686,7 +713,6 @@ def backtest_page():
         st.plotly_chart(fig, use_container_width=True)
 
 
-detail = st.query_params.get("detail")
 if detail:  # opened from the target-strategy list: only this stock, target = last close +gain, exit after `days` trading days
     from sim import yf_download
     ticker, amount = detail.strip().upper(), int(st.query_params.get("amount", 2000))
@@ -702,7 +728,6 @@ if detail:  # opened from the target-strategy list: only this stock, target = la
     run, own, intraday, n, use_claude, api_key = True, [], True, 10000, False, ""
     tomorrow = dt.date.today() + dt.timedelta(days=1)
 else:
-    mode = st.sidebar.radio("Mód", ["Egy részvény", "Részvénykereső", "+5–10% / max 6 hónap", "Visszateszt", "Napi döntés"], horizontal=True)
     if mode == "Napi döntés":
         from paper.dashboard import show
         show(st, TRADING_DAY)
@@ -718,15 +743,15 @@ else:
         st.stop()
 
     with st.sidebar:
-        ticker = st.text_input("Ticker (Yahoo Finance)", "AAPL").strip().upper()
+        ticker = st.text_input("Részvénykód (Yahoo Finance)", "AAPL").strip().upper()
         target = st.number_input("Célár", min_value=0.01, value=None, placeholder="pl. 300")
         tomorrow = dt.date.today() + dt.timedelta(days=1)
-        end = st.date_input("Dátum (eddig érje el)", dt.date.today() + dt.timedelta(days=90), min_value=tomorrow)
+        end = st.date_input("Célár határideje", dt.date.today() + dt.timedelta(days=90), min_value=tomorrow)
         intraday = st.radio("Mi számít elérésnek?", ["Napon belüli csúcs / mélypont", "Csak a napi záróár"],
                             help="Napon belül: elég, ha a kereskedés közben egyszer eléri a célárat. "
                                  "Záróár: a napi záróárnak kell elérnie.") == "Napon belüli csúcs / mélypont"
         st.caption("Csak long: a célár a mostani ár fölött legyen. A visszamérés NASDAQ-részvényekre készült.")
-        run = st.button("Számítás", type="primary", use_container_width=True)
+        run = st.button("Számítás indítása", type="primary", use_container_width=True)
         with st.expander("Beállítások"):
             n = st.select_slider("Szimulált pályák száma", [2000, 5000, 10000, 20000], 10000)
             use_claude = st.radio("Hír- és eseményelemzés", ["Ingyenes (helyi)", "Claude AI (webes kutatás)"],
@@ -754,7 +779,7 @@ else:
         own = own.dropna(subset=["Dátum", "Várható hatás %"]).to_dict("records")
 
 if not run:
-    st.info("Add meg a tickert, a célárat és a dátumot, majd kattints a Számítás gombra.")
+    st.info("A számítás indítása után itt jelenik meg a célár elérésének becsült esélye és a szimulált árfolyamgörbe.")
     st.stop()
 if not ticker or target is None:
     st.error("A ticker és a célár megadása kötelező.")
@@ -1028,3 +1053,4 @@ elemzői besorolás- és célármódosítások 2012 óta, EPS-meglepetések 2002
 CC BY 4.0), Fed és BLS makronaptár, Damodaran (NYU Stern) implikált kockázati prémium, Wikipedia S&P 500-lista, nasdaqtrader.com NASDAQ-lista.
 Ismert torzítás: a visszamérési minta a ma is jegyzett NASDAQ-részvényekből áll; a közben csődbe ment vagy
 kivezetett cégek hiányoznak (túlélési torzítás), ezért a valóságban a célárak elérése valamivel ritkább lehet.""")
+
