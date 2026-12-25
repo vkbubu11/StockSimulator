@@ -201,3 +201,25 @@ P 13, Z 4, M és V 0. A megmaradt sorok között más értékpapírtípusok is
 lehetnek. A létrehozási idő nem igazolja a kereskedési napot vagy az
 akkori hozzáférést. A fájlpár önmagában nem bizonyít teljes lefedettséget,
 történelmi tagságot, kivezetést vagy stabil részvényazonosságot.
+
+### Kibocsátójelöltek a napi listán
+
+Mentsd helyben az [SEC tickerfájlját](https://www.sec.gov/files/company_tickers_exchange.json)
+a letöltés időpontjával együtt. A fájl változik, ezért a megismétléshez
+őrizd meg mindhárom bemenetet és a jelentésben szereplő lenyomatokat.
+
+```sh
+python -m data_pipeline.directory data/2026-12-18 --sec data/2026-12-18/company_tickers_exchange.json
+```
+
+Az `issuer_candidates` a szűrés után megmaradt szimbólumokat a Nasdaq
+Trader szerinti tőzsdénként összesíti. A szélső szóközök és a kisbetűk
+egységesítése után pontos szimbólumegyezést keres az SEC összes piacán.
+Az eltérő CIK-ek száma szerint a besorolás nulla (`missing`), egy
+(`unique`) vagy több (`ambiguous`). A tőzsde és a részvényosztály
+egyezését külön kell igazolni. A ticker újrafelhasználása miatt az
+egyetlen jelölt sem jogosít fel a történelmi panel `matched=1` jelölésére.
+
+A fenti napi mintán 7 389 szimbólumból 6 863 adott egyetlen CIK-jelöltet,
+526 nem adott találatot, több jelölt nem volt. Az SEC-fájl SHA-256 lenyomata
+`d800509a6c337c9f2359bfb23d30218dd39121993213f5a0dd1296a670b464f6`.
