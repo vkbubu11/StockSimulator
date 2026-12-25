@@ -21,7 +21,7 @@ Az ellenőrző érzékenysége: öt szándékos hibát (késő eladás, gyors ü
 
 ## Talált eltérés
 
-**Stratégiaváltás után rövidebb maradhat a „teljes” időszak.** Ha a zárónap az előző stratégia utolsó napja, váltás után is az marad. Példa: Fix 30 (2026-07-23) után a Shield 60 is 2026-07-23-ig fut, pedig 2026-12-09-ig van adata. A kijelzett dátumok helyesek, a „Teljes időszak” gomb javítja. Javaslat: ha a korábbi zárónap az előző stratégia utolsó napja volt, váltáskor az új utolsó napja legyen az alapérték.
+**Stratégiaváltás után rövidebb maradhat a „teljes” időszak.** Ha a zárónap az előző stratégia utolsó napja, váltás után is az marad. Példa: Fix 30 (2026-07-23) után a Shield 60 is 2026-07-23-ig fut, pedig 2026-12-09-ig van adata. A kijelzett dátumok helyesek, a „Teljes időszak” gomb javítja. **Javítva** a #95 PR-ban, a javított lapon az ellenőrzés 8/8, a köztes zárónap megmarad.
 
 ## Korlátok
 
