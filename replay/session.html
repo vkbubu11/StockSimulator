@@ -1,0 +1,70 @@
+<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{font:15px system-ui;color:#172848;background:#f4f7fc;margin:0;padding:16px}
+section{padding:16px;border-radius:14px;background:white;margin:10px 0;overflow:auto}
+input,select,button{padding:9px;border-radius:8px;color:inherit;background:white;border:1px solid #cad6ee;font:inherit;margin:4px}
+button{cursor:pointer}#play{background:#365be9;color:white}#bar{display:block;width:95%;padding:0}
+table{width:100%;text-align:left;white-space:nowrap}td,th{padding:8px;border-bottom:1px solid #edf1fa}
+small{color:#596985}h2{font-size:19px}#summary{font-size:17px;font-weight:bold}
+</style>
+<h2>Portfóliópróba · napi zárás</h2><small id="source"></small>
+<section><label>Kezdés<input type="date" id="start"></label><label>Vége<input type="date" id="end"></label>
+<div><button id="play">Lejátszás</button><button id="back">−1 nap</button><button id="forward">+1 nap</button><button id="first">Elejére</button>
+<select aria-label="Sebesség" id="speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></div>
+<input id="bar" type="range" aria-label="Tőzsdenap"><strong id="summary"></strong></section>
+<section><h2>Nyitott pozíciók</h2><div id="held"></div></section>
+<section><h2>Kötések a kezdőnaptól</h2><div id="orders"></div></section>
+<script>
+const run=__RUN__, days=run.days, el=id=>document.getElementById(id)
+let i=0,a=0,b=days.length-1,timer=null
+const money=n=>n.toLocaleString('hu-HU',{minimumFractionDigits:2,maximumFractionDigits:2})
+el('source').textContent=run.source+' · '+run.strategy.slice(0,12)+' · 1× = 1 tőzsdenap/másodperc'
+function table(id,head,rows){
+ const box=el(id);box.replaceChildren()
+ if(!rows.length){box.textContent='Nincs megjeleníthető tétel.';return}
+ const tab=document.createElement('table')
+ for(const line of [head,...rows]){
+  const tr=tab.insertRow()
+  for(const item of line){const cell=document.createElement(line===head?'th':'td');cell.textContent=item;tr.appendChild(cell)}
+ }
+ box.appendChild(tab)
+}
+function stop(){clearInterval(timer);timer=null;el('play').textContent='Lejátszás'}
+function draw(n){
+ i=Math.max(a,Math.min(n,b));el('bar').value=i
+ if(i===b)stop()
+ const d=days[i], basis={}, events=[]
+ for(let k=0;k<=i;k++)for(const [ticker,type,q,px,fee] of days[k].events){
+  if(type==='buy')basis[ticker]=px
+  if(k>=a)events.push([days[k].day,ticker,type==='buy'?'Vétel':type==='target'?'Célár':'Lejárat',q.toFixed(5),money(px),money(fee)])
+ }
+ el('summary').textContent=d.day+' · Számla '+money(d.equity)+' USD · Készpénz '+money(d.cash)+' USD'
+ table('held',['Papír','Darab','Vétel USD','Ár USD','Bruttó hozam','Adat'],d.holdings.map(([s,q,p,stale])=>[s,q.toFixed(5),money(basis[s]),money(p),money(100*(p/basis[s]-1))+'%',stale?'Utolsó ismert ár':'Záróár']))
+ table('orders',['Dátum','Papír','Művelet','Darab','Ár USD','Díj USD'],events.reverse())
+}
+function play(){
+ if(timer){stop();return}
+ if(i===b)draw(a)
+ if(a===b)return
+ el('play').textContent='Szünet'
+ timer=setInterval(()=>draw(i+1),1000/Number(el('speed').value))
+}
+function range(){
+ stop()
+ a=days.findIndex(d=>d.day>=el('start').value)
+ b=days.findLastIndex(d=>d.day<=el('end').value)
+ const invalid=a<0||b<a||!el('start').value||!el('end').value
+ for(const id of ['bar','play','back','forward','first'])el(id).disabled=invalid
+ if(invalid){el('summary').textContent='Válassz érvényes tőzsdenapokat.';el('orders').replaceChildren();el('held').replaceChildren();return}
+ el('bar').min=a;el('bar').max=b;draw(a)
+}
+for(const id of ['start','end']){
+ const input=el(id);input.min=days[0].day;input.max=days[b].day
+ input.value=id==='start'?input.min:input.max;input.onchange=range
+}
+el('speed').onchange=()=>{if(timer){stop();play()}}
+el('play').onclick=play
+el('bar').oninput=e=>{stop();draw(+e.target.value)}
+for(const [id,n] of [['first',0],['back',-1],['forward',1]])el(id).onclick=()=>{stop();draw(n?i+n:a)}
+document.addEventListener('visibilitychange',stop);range()
+</script></html>
