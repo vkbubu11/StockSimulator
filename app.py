@@ -13,13 +13,15 @@ h1,h2,h3{letter-spacing:-.03em}
 detail = st.query_params.get("detail")
 if not detail:
     st.sidebar.markdown("### StockSimulator")
-    options = ["Eredmények", "Egy részvény", "Részvénykereső", "+5–10% / max 6 hónap", "Visszateszt", "Napi döntés"]
-    labels = ["Eredménytár", "Célárszámítás", "Részvénykereső", "5–10%-os célárak", "Új visszateszt", "Napi döntés"]
+    options = ["Eredmények", "Szimuláció", "Egy részvény", "Részvénykereső", "+5–10% / max 6 hónap", "Visszateszt", "Napi döntés"]
+    labels = ["Eredménytár", "Szimuláció", "Célárszámítás", "Részvénykereső", "5–10%-os célárak", "Új visszateszt", "Napi döntés"]
     mode = st.sidebar.radio("Munkaterület", options, format_func=lambda x:labels[options.index(x)])
     st.sidebar.divider()
-    if mode == "Eredmények":
+    if mode in ("Eredmények", "Szimuláció"):
         st.sidebar.caption("Mentett szimulációk. Új számításhoz válassz másik munkaterületet.")
         html = Path(__file__).with_name("StockSimulator.html").read_text(encoding="utf-8")
+        if mode == "Szimuláció":
+            html = html.replace("\nshow(0)\n", "\nshow(3)\n")
         if hasattr(st, "iframe"):
             st.iframe(html, height="content")
         else:
