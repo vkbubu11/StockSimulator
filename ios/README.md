@@ -19,3 +19,9 @@ xcrun simctl openurl booted 'stocksimulator://unknown'
 Telepítés után az első hivatkozás hidegindításkor a Shield 60 lejátszót nyissa. Próbáld ki rövid dátumtartománnyal a négy sebességet, a szünetet és a végén az újraindítást. A második futás közben az MDGL keresésre, a harmadik az Eredménytárra váltson. Ismételd meg iPhone-on a Parancsok alkalmazás URL megnyitása műveletével, repülő módban is. A Napi döntés forrás nélkül ne mutasson jelzést.
 
 A Swift modellteszt Linuxon lefutott. Az Xcode-fordítás, a szimulátoros és fizikai készülékes ellenőrzés még hiányzik.
+
+## WidgetKit · StockSummary
+
+A bővítmény az alkalmazással települ. Saját aláíráskor a StockSummary azonosítója az alkalmazás bundle ID-jával kezdődjön, a végén például .summary álljon. A főképernyőn adj hozzá egy kis és egy közepes példányt. Hosszan nyomva, a Widget szerkesztése menüben válassz az elsőn Szimulációt és Shield 60-at, a másodikon Részvénykeresőt és MDGL-t. A beállításokat a rendszer példányonként tárolja.
+
+Ellenőrizd a két célképernyőt leállított és futó alkalmazással, majd újraindítás és átkonfigurálás után, hálózat nélkül is. A közepes méret két, a nagy hat további célt nyit. A lejátszás csak az alkalmazásban indulhat. A bővítmény kizárólag a csomag négy archív összesítését olvassa. A dátum az utolsó mentett tőzsdenap. Az élő frissítési idő és lejárat a #82 adatkapcsolatra vár. Nincs megbízási művelet vagy megosztott fiókadat. A főképernyős tesztek még nem futottak le.
