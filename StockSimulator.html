@@ -109,6 +109,8 @@ function setRange(){
 function replay(){
  const key=$('period').value
  let a=key===rangeKey?$('from')?.value:null,b=key===rangeKey?$('until')?.value:null
+ // A full range follows the new strategy's last session.
+ if(b && b===$('until').max)b=null
  rangeKey=key;eventFilter='all'
  $('heading').textContent='Szimuláció'
  $('subtitle').textContent='Történelmi lejátszás · 1× sebességnél másodpercenként egy tőzsdenap'
