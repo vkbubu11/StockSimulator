@@ -1,0 +1,13 @@
+# Colours of the results page (StockSimulator.html), so every page shares one look.
+[theme]
+base = "light"
+primaryColor = "#365be9"
+backgroundColor = "#f3f6fb"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#142340"
+borderColor = "#e3e9f2"
+baseRadius = "10px"
+font = "'Segoe UI', Arial, sans-serif"
+
+[client]
+toolbarMode = "viewer"

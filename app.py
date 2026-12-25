@@ -1,25 +1,40 @@
 from pathlib import Path
 import streamlit as st
 
-st.set_page_config(page_title="StockSimulator", layout="wide", initial_sidebar_state="auto")
+st.set_page_config(page_title="StockSimulator", layout="wide", initial_sidebar_state="collapsed")
+# One look for the whole program: the navy bar, white cards and colours of StockSimulator.html.
 st.markdown("""<style>
-.block-container{padding-top:3.7rem;padding-bottom:2rem}
-[data-testid="stSidebar"]{border-right:1px solid #dfe5f1}
-[data-testid="stSidebar"] [role=radiogroup] label{padding:5px 8px;border-radius:8px}
-[data-testid="stSidebar"] [role=radiogroup] label:has(input:checked){background:#4164ed22}
-[data-testid="stMetric"]{padding:14px;border:1px solid #8899bb40;border-radius:14px}
-h1,h2,h3{letter-spacing:-.03em}
-</style>""",unsafe_allow_html=True)
+header[data-testid="stHeader"]{background:#10203f;height:64px}
+header[data-testid="stHeader"] a,header[data-testid="stHeader"] span,header[data-testid="stHeader"] button{color:#b9c6dd!important}
+header[data-testid="stHeader"] a[aria-current="page"] span,header[data-testid="stHeader"] a:hover span{color:#fff!important}
+[data-testid="stSidebar"]{background:#10203f}
+[data-testid="stSidebar"] a span,[data-testid="stSidebar"] button{color:#b9c6dd!important}
+[data-testid="stSidebar"] a[aria-current="page"]{background:#ffffff1f}[data-testid="stSidebar"] a[aria-current="page"] span{color:#fff!important}
+.block-container{max-width:1310px;padding:5.6rem 4% 2rem}
+h1,h2,h3{letter-spacing:-.03em;color:#142340}
+[data-testid="stMetric"],.st-key-controls{background:#fff;border:1px solid #e3e9f2;border-radius:17px;box-shadow:0 3px 6px #20376704}
+[data-testid="stMetric"]{padding:18px 20px}
+[data-testid="stMetric"] *,[data-testid="stButton"] button *,[data-testid="stCheckbox"] label *{white-space:normal!important;overflow:visible!important;overflow-wrap:anywhere}
+[data-testid="stSlider"] label{margin-bottom:1em}
+.st-key-controls{padding:18px 20px;margin-bottom:8px}
+.st-key-controls>div{flex:1 1 230px;min-width:min(230px,100%)}
+.st-key-controls>div:has(>.st-key-calendar){flex:1 1 100%}.st-key-calendar{max-width:520px}
+.st-key-calendar [data-testid="stHorizontalBlock"]{flex-wrap:nowrap;gap:.4rem}.st-key-calendar [data-testid="stColumn"]{min-width:0;flex:1 1 0}
+</style>""", unsafe_allow_html=True)
+st.logo(str(Path(__file__).with_name("logo.svg")), size="large")
 detail = st.query_params.get("detail")
+PAGES = {"Eredménytár": "Eredmények", "Szimuláció": "Szimuláció", "Célárszámítás": "Egy részvény", "Részvénykereső": "Részvénykereső",
+         "5–10%-os célárak": "+5–10% / max 6 hónap", "Új visszateszt": "Visszateszt", "Napi döntés": "Napi döntés"}
+page = st.navigation([st.Page(lambda: None, title=t, url_path=f"p{i}", default=not i) for i, t in enumerate(PAGES)],
+                     position="hidden" if detail else "top")
+page.run()
+mode = PAGES[page.title]
 if not detail:
-    st.sidebar.markdown("### StockSimulator")
-    options = ["Eredmények", "Szimuláció", "Egy részvény", "Részvénykereső", "+5–10% / max 6 hónap", "Visszateszt", "Napi döntés"]
-    labels = ["Eredménytár", "Szimuláció", "Célárszámítás", "Részvénykereső", "5–10%-os célárak", "Új visszateszt", "Napi döntés"]
-    mode = st.sidebar.radio("Munkaterület", options, format_func=lambda x:labels[options.index(x)])
-    st.sidebar.divider()
     if mode in ("Eredmények", "Szimuláció"):
-        st.sidebar.caption("Mentett szimulációk. Új számításhoz válassz másik munkaterületet.")
         html = Path(__file__).with_name("StockSimulator.html").read_text(encoding="utf-8")
+        # its own navy bar becomes the page's tab row under the program's bar, without a second logo
+        html = html.replace("</style>", "header{background:none;color:#142340;border-bottom:1px solid #e3e9f2}.bar{padding:0;min-height:52px}main{padding:18px 0 24px}.logo{display:none}"
+                            "header button{color:#60708a}header button:hover,nav .on{color:#142340;border-color:#365be9}</style>", 1)
         if mode == "Szimuláció":
             html = html.replace("\nshow(0)\n", "\nshow(3)\n")
         if hasattr(st, "iframe"):
@@ -30,8 +45,7 @@ if not detail:
         st.stop()
     if mode == "Egy részvény":
         st.title("Mekkora az esély a célár elérésére?")
-        st.caption("A bal oldalon add meg a részvényt, a célárat és a határidőt.")
-    st.sidebar.caption("Modellbecslés történeti adatokból. Oktatási célú szimuláció.")
+        st.caption("Felül add meg a részvényt, a célárat és a határidőt. Modellbecslés történeti adatokból, oktatási célú szimuláció.")
 
 import datetime as dt
 from dataclasses import replace
@@ -66,7 +80,7 @@ def screener():
     import joblib
 
     from scan import HORIZONS, SCAN_FILE
-    with st.sidebar:
+    with st.container(border=True, horizontal=True, key="controls"):
         hz = st.radio("Időtáv", list(HORIZONS), horizontal=True)
         growth = st.number_input("Növekedés legalább (%)", min_value=1, max_value=100, value=10, step=1)
         min_price = st.number_input("Minimális részvényár (USD)", min_value=0.0, value=1.0, step=0.5,
@@ -319,7 +333,7 @@ def plus5():
 
     from entry_study import COST, DISCS, FILL_TOL, GAINS, LIQ_LEVELS, MIN_FILL, STOPS, STUDY_FILE, VIX_FEAR, net_result
     from scan import SCAN_FILE
-    with st.sidebar:
+    with st.container(border=True, horizontal=True, key="controls"):
         vol = st.radio("Minimális volatilitás (évesített)", [0.5, 0.8, 1.2], index=1, horizontal=True, format_func=lambda v: f"{v:.0%}",
                        help="Magasabb volatilitás: gyakrabban éri el a célárat, de ha nem, nagyobbat esik.")
         liq = st.select_slider("Minimális napi forgalom (USD)", LIQ_LEVELS, value=1e6,
@@ -610,9 +624,10 @@ def backtest_page():
     c = raw["Close"]
     spy, vix = c["SPY"].dropna(), c["^VIX"].dropna()
     signal = fear_signal(spy, vix).loc["2013":]
-    with st.sidebar:
+    with st.container(border=True, horizontal=True, key="controls"):
         st.markdown("**Beszállási döntés napja** (záróár után)")
-        d = signal_calendar(signal, vix)
+        with st.container(key="calendar"):
+            d = signal_calendar(signal, vix)
         vol = st.radio("Minimális volatilitás (évesített)", [0.5, 0.8, 1.2], index=1, horizontal=True, format_func=lambda v: f"{v:.0%}")
         liq = st.select_slider("Minimális napi forgalom (USD)", LIQ_LEVELS, value=1e6, format_func=lambda x: "nincs" if not x else f"{x / 1e6:g} millió")
         gain = st.select_slider("Célár (eladási megbízás a vételár fölött)", GAINS, value=0.1, format_func=lambda g: f"+{g:.0%}")
@@ -703,8 +718,8 @@ def backtest_page():
         lo, hi = px.index.searchsorted(d) - 30, px.index.searchsorted(r["exit_date"]) + 15
         px = px.iloc[max(lo, 0):hi]
         fig = go.Figure(go.Candlestick(x=px.index, open=px["Open"], high=px["High"], low=px["Low"], close=px["Close"], name=pick))
-        fig.add_hline(y=r["buy_px"], line=dict(color="#1f77b4"), annotation_text=f"vétel {r['buy_px']:.2f}")
-        fig.add_hline(y=r["target"], line=dict(color="#2ca02c", dash="dash"), annotation_text=f"eladási megbízás {r['target']:.2f}")
+        fig.add_hline(y=r["buy_px"], line=dict(color="#1f77b4"), annotation_text=f"vétel {r['buy_px']:.2f}", annotation_position="bottom left")
+        fig.add_hline(y=r["target"], line=dict(color="#2ca02c", dash="dash"), annotation_text=f"eladási megbízás {r['target']:.2f}", annotation_position="top left")
         fig.add_vline(x=d, line=dict(color="gray", dash="dot"))
         if "rescue_px" in r:
             fig.add_scatter(x=[r["drop_date"]], y=[r["rescue_px"]], mode="markers+text", text=["pótvétel"], textposition="bottom center",
@@ -744,7 +759,7 @@ else:
         plus5()
         st.stop()
 
-    with st.sidebar:
+    with st.container(border=True, horizontal=True, key="controls"):
         ticker = st.text_input("Részvénykód (Yahoo Finance)", "AAPL").strip().upper()
         target = st.number_input("Célár", min_value=0.01, value=None, placeholder="pl. 300")
         tomorrow = dt.date.today() + dt.timedelta(days=1)
@@ -880,8 +895,8 @@ for is_mkt, label, color in [(True, "Makroesemények", "#8c6bb1"), (False, "Cég
         if not is_mkt:
             for d in x[idx]:
                 fig.add_vline(x=d, line_dash="dot", line_color="orange")
-fig.update_layout(height=480, hovermode="x unified", margin=dict(t=30), legend=dict(orientation="h"),
-                  title="Szimulált árfolyam-pályák")
+fig.update_layout(height=480, hovermode="x unified", margin=dict(t=30), legend=dict(orientation="h", y=1.02, yanchor="bottom"))
+st.markdown("**Szimulált árfolyam-pályák**")
 st.plotly_chart(fig, use_container_width=True)
 
 # 2. Esély az idő függvényében és 3. esély különböző célárakra
