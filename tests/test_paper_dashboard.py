@@ -36,8 +36,25 @@ class Dashboard(unittest.TestCase):
         events = []
         for i in range(10):
             b = dict(self.buy, day=str((self.day - pd.offsets.BDay(i+1)).date()))
-            events.extend([b, dict(b, kind="result", status="target" if i else "unknown")])
+            events.extend([b, dict(b, kind="result", recorded_day="2027-01-04", status="target" if i else "unknown")])
         self.assertIsNone(self.view(*events[:2])["lower"])
         v = self.view(*events)
         self.assertEqual((v["closed"], v["hits"], v["unknown"]), (10, 9, 1))
         self.assertLess(v["lower"], .9)
+
+
+    def test_as_of(self):
+        result = dict(self.buy, kind="result", status="target")
+        for extra in ({}, {"recorded_day":"2027-01-05"},
+                      {"recorded_at":"2027-01-05T05:30:00Z"}):
+            self.assertEqual(self.view(self.buy), self.view(self.buy, dict(result, **extra)))
+        same = dict(result, recorded_at="2027-01-05T02:00:00Z")
+        self.assertEqual(self.view(self.buy, same)["hits"], 1)
+
+    def test_explanation_and_missing_source(self):
+        event = dict(self.buy, reason="first_ranked", scan_date=self.buy["day"])
+        self.assertNotIn("ticker", self.view(event))
+        self.assertIn("explanation", self.view(dict(event, snapshot_id="sample")))
+        self.assertNotIn("ticker", self.view(dict(event, snapshot_id="sample", scan_date="2027-01-03")))
+        hold = dict(event, day="2027-01-04", action="skip", reason="price_gap", open_day="2026-12-31")
+        self.assertNotIn("explanation", self.view(dict(self.buy, day="2026-12-31"), hold))
