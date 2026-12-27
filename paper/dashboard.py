@@ -1,9 +1,12 @@
 """Read-only Streamlit view of the frozen paper account."""
 import sqlite3
+from math import isfinite
+
+from paper.scan_coverage import coverage_status, show_coverage
 
 import pandas as pd
 
-from paper.runner import LOG, records
+from paper.runner import DATA, LOG, records
 from strategy.dashboard import last_close
 from strategy.execution import target_multiple, trade_dates
 from validation.holdout import FROZEN, FROZEN_ID, lower_bound
@@ -48,7 +51,10 @@ def snapshot(events, day, session):
                                         if e["kind"] == "attempt" and e["day"] == key), None)
     if not event:
         return dict(view, message="Nincs friss döntés a lezárt kereskedési napra.")
-    view.update(scan=event.get("scan_date") or "–", recorded=event.get("recorded_at", "–"))
+    view.update(scan=event.get("scan_date") or "–", recorded=event.get("recorded_at", "–"),
+                scan_created=event.get("scan_created"), action=event.get("action"),
+                reason=event.get("reason"), snapshot_id=event.get("snapshot_id"),
+                excluded=event.get("excluded", {}))
     if event.get("action") == "buy" and event.get("reason") == "first_ranked":
         if event.get("scan_date") != key or not event.get("snapshot_id"):
             return dict(view, message="A napi adatforrás nem igazolható. Nincs új vétel.")
@@ -72,25 +78,70 @@ def snapshot(events, day, session):
     return view
 
 
-def show(st, session, path=LOG):
+EXCLUSIONS = {"price": "Ár", "volatility": "Volatilitás", "turnover": "Forgalom", "spac": "SPAC",
+              "company": "Cégszűrő vagy hiányzó fundamentum", "missing_probability": "Hiányzó esély",
+              "outside_top": "Rangsorhatár", "missing_vix": "Hiányzó VIX", "no_signal": "VIX küszöb",
+              "missing_spac_registry": "Hiányzó SPAC-lista"}
+
+
+def decision_card(events, day, session, scan, *, now=None):
+    """Only show a new buy card when its source and coverage are demonstrable.
+
+    Historical/holding records remain visible; this does not change any decision
+    in the frozen paper ledger or the underlying strategy.
+    """
+    view = snapshot(events, day, session)
+    if view.get("action") != "buy":
+        return view
+    key = str(day.date())
+    status, _ = coverage_status(scan)
+    source_ok = (isinstance(scan, dict) and scan.get("date") == key
+                 and scan.get("closed_session") is True and scan.get("lag") == 756
+                 and bool(view.get("scan_created")) and scan.get("created") == view["scan_created"]
+                 and bool(view.get("snapshot_id")) and view.get("scan") == key)
+    opening = (day + session + pd.Timedelta(hours=9, minutes=30)).tz_localize("America/New_York")
+    expired = now is not None and pd.Timestamp(now).tz_convert("America/New_York") >= opening
+    if not (source_ok and status == "eligible" and view.get("reason") == "first_ranked"
+            and view.get("ticker") and isfinite(view.get("reference", float("nan")))):
+        for name in ("ticker", "entry", "deadline", "target", "reference", "explanation"):
+            view.pop(name, None)
+        view["message"] = "A vételi próbajelzés forrása vagy lefedettsége nem igazolható. Nincs megjeleníthető új vételi javaslat."
+    elif expired:
+        view.pop("explanation", None)
+        view["message"] = "A próbavétel nyitási időablaka lezárult. Nincs új vételi javaslat; a naplózott próba korábbi döntés."
+    return view
+
+
+def show(st, session, path=LOG, scan_path=DATA / "scan_latest.joblib"):
     st.header("Napi döntés · próbakereskedés")
     st.warning("A 90%-os találati arány nem igazolt. A szabály nem ad egyedi célár- vagy veszteségi valószínűséget.")
-    day = last_close(pd.Timestamp.now(tz="UTC"), session)
+    now = pd.Timestamp.now(tz="UTC")
+    day = last_close(now, session)
     try:
-        v = snapshot(records(path) if path.is_file() else [], day, session)
+        import joblib
+        try:
+            scan = joblib.load(scan_path) if scan_path.is_file() else {}
+        except Exception:
+            scan = {}
+        v = decision_card(records(path) if path.is_file() else [], day, session, scan, now=now)
     except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
         st.error("A próbakereskedési napló nem olvasható. Nincs ellenőrizhető döntés.")
     else:
         st.caption(f"Utolsó lezárt nap {day.date()} · Legutóbbi naplózott nap {v['latest']}")
         if "scan" in v:
             st.caption(f"Előszűrés {v['scan']} · Naplózás {v['recorded']}")
+        st.caption("Forrás: helyi próbakereskedési napló és NASDAQ előszűrés. Stratégia: " + FROZEN_ID[:12])
+        show_coverage(st, scan)
+        excluded = v.get("excluded")
+        if isinstance(excluded, dict) and excluded:
+            st.caption("Kizárási okok: " + " · ".join(f"{EXCLUSIONS.get(k, k)}: {n}" for k, n in sorted(excluded.items())))
         if "message" in v:
             st.info(v["message"])
         if "ticker" in v:
-            st.subheader(f"Szimulált pozíció · {v['ticker']}")
+            st.subheader(("Új próbavétel · " if "explanation" in v else "Naplózott próbapozíció · ") + v["ticker"])
             if "explanation" in v:
                 st.write(v["explanation"])
-                st.caption("A próbajelzés csak a következő tőzsdenap nyitására vonatkozik. "
+                st.caption(f"Érvényesség: {v['entry']} nyitásáig. A próbajelzés csak a következő tőzsdenap nyitására vonatkozik. "
                            "A tényleges nyitóár még nem ismert. Ez a nézet nem küld megbízást.")
             st.caption(f"Szimulált összeg {FROZEN.amount:g} USD · vételi és eladási díj "
                        f"egyenként {FROZEN.fee_rate:.2%}, legalább {FROZEN.minimum_fee:g} USD. "
@@ -115,4 +166,5 @@ def show(st, session, path=LOG):
     st.write("Egyszerre egy pozícióval 14 ügyletből 12 érte el a nettó +10%-ot hat hónapon belül (85,7%). Az egyoldali 95%-os alsó határ 61,5%.")
     st.write("A 2 646 egymással átfedő jelölt 13,8%-ánál legalább 20%-os esés következett be a célár vagy a lejárat előtt.")
     st.caption("Forrás: reports/validation.md · A múltbeli gyakoriság nem egyedi előrejelzés.")
+
 
