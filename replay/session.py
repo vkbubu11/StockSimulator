@@ -50,16 +50,32 @@ def page(payload):
     return template.replace("__RUN__",payload.replace("<",r"\u003c"))
 
 
-def offer(st, raw, day, names, cfg, gain, horizon, amount, top, session, *, factors=None):
+def single_position(raw, factors, days, chosen, capital, cfg, session):
+    """The whole historical run of the rule: one open company at a time, all the money in it. JSON for page(), or None without a buy."""
+    import pandas as pd
+    from portfolio.engine import simulate
+    end = raw.index[-1]
+    calendar = raw.index.append(pd.date_range(end + session, periods=150, freq=session))
+    signals = {days[i]: [ticker] for i, ticker in chosen}
+    if not signals:
+        return None
+    prices = {t: pd.DataFrame({f: raw[f][t].astype(float) for f in ("Open", "High", "Low", "Close")}) for t in {t for _, t in chosen}}
+    book = simulate(signals, prices, calendar, end, capital, cfg, reinvest=True)
+    if book["orders"].empty:
+        return None
+    return export(book, cfg, "Egyszerre egy cég · minden pénz benne", book["daily"].index, factors)
+
+
+def offer(st, raw, day, names, cfg, gain, horizon, amount, session, *, factors=None):
     from dataclasses import replace
     import pandas as pd
     from portfolio.engine import simulate
     from strategy.execution import fee
-    st.caption("Külön portfóliópróba a kiválasztott nap jelöltjeivel. "
+    st.caption("Külön portfóliópróba: a lista első cége, egyetlen nyitott pozícióval. "
                "Vétel a következő nyitón, limit és pótvétel nélkül. Csak az aktuális munkamenetben tároljuk.")
     if not st.button("Portfóliópróba mentése a Szimulációhoz"):
         return
-    scenario = replace(cfg, amount=float(amount), max_positions=top, target_basis="gross",
+    scenario = replace(cfg, amount=float(amount), max_positions=1, target_basis="gross",
                        target_gain=float(gain), horizon_unit="trading_days", horizon=int(horizon))
     calendar = pd.date_range(day, periods=horizon+1, freq=session)
     available = calendar[calendar<=raw["Close"].index.max()]
@@ -67,9 +83,9 @@ def offer(st, raw, day, names, cfg, gain, horizon, amount, top, session, *, fact
         st.info("Még nincs elérhető nyitónap.")
         return
     prices = {t:pd.DataFrame({f:raw[f][t].astype(float) for f in ("Open","High","Low","Close")}) for t in names}
-    capital = (amount+fee(amount,scenario))*top
+    capital = amount+fee(amount,scenario)
     try:
-        book = simulate({day:list(names)},prices,calendar,available[-1],capital,scenario)
+        book = simulate({day:list(names)[:1]},prices,calendar,available[-1],capital,scenario)
         if book["orders"].empty:
             st.warning("Nem teljesült vétel. Ellenőrizd a nyitóárakat.")
             return
@@ -80,5 +96,5 @@ def offer(st, raw, day, names, cfg, gain, horizon, amount, top, session, *, fact
     runs = st.session_state.setdefault("portfolio_runs",{})
     key = f"{len(runs)+1}. {day.date()} · +{gain:.0%} · {horizon} nap · {amount:g} USD"
     runs[key]=payload
-    st.success(f"Mentve a Szimuláció menübe. {key} · Kihagyott megbízások száma {len(book['rejected'])}")
+    st.success(f"Mentve a Szimuláció menübe. {key}")
 

@@ -23,6 +23,16 @@ h1,h2,h3{letter-spacing:-.03em;color:#142340}
 </style>""", unsafe_allow_html=True)
 st.logo(str(Path(__file__).with_name("logo.svg")), size="large")
 detail = st.query_params.get("detail")
+
+
+def show_html(html):
+    if hasattr(st, "iframe"):
+        st.iframe(html, height="content")
+    else:
+        import streamlit.components.v1 as components
+        components.html(html, height=1160, scrolling=True)
+
+
 PAGES = {"Eredménytár": "Eredmények", "Szimuláció": "Szimuláció", "Célárszámítás": "Egy részvény", "Részvénykereső": "Részvénykereső",
          "5–10%-os célárak": "+5–10% / max 6 hónap", "Új visszateszt": "Visszateszt", "Napi döntés": "Napi döntés"}
 page = st.navigation([st.Page(lambda: None, title=t, url_path=f"p{i}", default=not i) for i, t in enumerate(PAGES)],
@@ -30,25 +40,14 @@ page = st.navigation([st.Page(lambda: None, title=t, url_path=f"p{i}", default=n
 page.run()
 mode = PAGES[page.title]
 if not detail:
-    if mode in ("Eredmények", "Szimuláció"):
+    if mode == "Eredmények":
         html = Path(__file__).with_name("StockSimulator.html").read_text(encoding="utf-8")
         # its own navy bar becomes the page's tab row under the program's bar, without a second logo
         html = html.replace("</style>", "header{background:none;color:#142340;border-bottom:1px solid #e3e9f2}.bar{padding:0;min-height:52px}main{padding:18px 0 24px}.logo{display:none}"
                             "header button{color:#60708a}header button:hover,nav .on{color:#142340;border-color:#365be9}</style>", 1)
-        if mode == "Szimuláció":
-            runs = st.session_state.get("portfolio_runs", {})
-            label = st.selectbox("Lejátszás forrása", ["Korábbi stratégiák", *reversed(runs)])
-            if label in runs:
-                from replay.session import page
-                html = page(runs[label])
-                st.download_button("Futás mentése JSON-ként", runs[label], "portfolio.json", "application/json")
-            else:
-                html = html.replace("\nshow(0)\n", "\nshow(3)\n")
-        if hasattr(st, "iframe"):
-            st.iframe(html, height="content")
-        else:
-            import streamlit.components.v1 as components
-            components.html(html, height=1160, scrolling=True)
+        # the player of these old strategies holds many positions at once; the Szimuláció page plays the one-company rule
+        html = html.replace("'Összehasonlítás','Szimuláció']", "'Összehasonlítás']", 1)
+        show_html(html)
         st.stop()
     if mode == "Egy részvény":
         st.title("Mekkora az esély a célár elérésére?")
@@ -196,6 +195,41 @@ def selected_sample(cfg, history_time, scores_time, registry_time):
     from strategy.dashboard import selection_key, summarize
     picks = selected_picks(selection_key(cfg), history_time, scores_time, registry_time)
     return summarize(hist_data(history_time)[0], picks, cfg)
+
+
+@st.cache_data(show_spinner="Az egycéges szimuláció lejátszása…", max_entries=8)
+def single_run(capital, history_time, scores_time, registry_time):
+    from replay.session import single_position
+    from strategy.config import StrategyConfig
+    from strategy.dashboard import selection_key
+    cfg = StrategyConfig(ranking="fund_then_ticker")
+    picks = selected_picks(selection_key(cfg), history_time, scores_time, registry_time)
+    raw, _, _, factors = hist_data(history_time)
+    return picks and single_position(raw, factors, *picks, capital, cfg, TRADING_DAY)
+
+
+def simulation_page():
+    from entry_study import HIST_FILE
+    from replay.session import page
+    runs = st.session_state.get("portfolio_runs", {})
+    main = "Egyszerre egy cég, a teljes múltban"
+    label = st.selectbox("Lejátszás forrása", [main, *reversed(runs)])
+    if label == main:
+        files = [HIST_FILE, HERE / "data" / "fund_scores.parquet", HERE / "data" / "nasdaq.csv"]
+        if not all(f.exists() for f in files):
+            st.info("Hiányos történeti adatok. Az árfolyamokat az Új visszateszt menü tölti le.")
+            return
+        capital = st.number_input("Induló összeg (USD)", min_value=100, value=2000, step=100)
+        payload = single_run(float(capital), *(f.stat().st_mtime_ns for f in files))
+        if not payload:
+            st.info("A szabály a múltban nem adott vételt.")
+            return
+        st.caption("Mindig csak egy nyitott pozíció: a teljes pénz egy cégben, nettó +10%-ig vagy legfeljebb 6 hónapig. Új vétel csak az eladás után, a következő jelnél. "
+                   "Csak ma is jegyzett NASDAQ-cégek, ezért a valóság rosszabb lehet: a szabály független NYSE-próbáján 14 ügyletből 2 bukott, a legrosszabb −58%-kal.")
+    else:
+        payload = runs[label]
+    st.download_button("Futás mentése JSON-ként", payload, "portfolio.json", "application/json")
+    show_html(page(payload))
 
 
 def show_sample(cfg):
@@ -647,8 +681,8 @@ def backtest_page():
         how = st.radio("Cégek szűrése", FILTERS, help=FILTER_HELP)
         rescue = st.checkbox("Pótvétel −20%-nál, ha még tart a pánik", value=True,
                              help="Ha a cég a vételár alá 20%-kal esik, és a VIX előző nap legalább 24,5-ön zárt: még egy ugyanekkora vétel, az eladás az átlagár fölött.")
-        top = st.slider("Pozíciók száma (a lista elejéről)", 1, 30, 10)
-        amount = st.number_input("Összeg pozíciónként (USD)", min_value=100, value=2000, step=100)
+        top = st.slider("Megjelenített jelöltek", 1, 30, 10, help="Csak a lista első cégét vesszük meg; a többi sor összehasonlítás.")
+        amount = st.number_input("Befektetett összeg (USD)", min_value=100, value=2000, step=100)
         min_price = st.number_input("Minimális részvényár (USD)", min_value=0.0, value=1.0, step=0.5)
         refresh = st.button("Árfolyam-előzmények frissítése", help="Új letöltés a Yahoo Finance-ről (kb. 10 perc).")
     if refresh:
@@ -682,7 +716,7 @@ def backtest_page():
         return
     if sig and pd.notna(vix.get(d)) and vix[d] >= cfg.min_vix:
         from replay.session import offer
-        offer(st, raw, d, t.index, cfg, gain, T, amount, top, TRADING_DAY, factors=fac)
+        offer(st, raw, d, t.index, cfg, gain, T, amount, TRADING_DAY, factors=fac)
     rows, trades = [], {}
     for tk, x in t.iterrows():
         r = trade(*(raw[f][tk].astype(float) for f in ("Open", "High", "Low", "Close")), d, gain, T, disc, vix=vix if rescue else None)
@@ -701,14 +735,14 @@ def backtest_page():
                      "Kimenet": r["status"], "Kiszállás napja": r.get("exit_date"), "Kereskedési nap": r.get("days"),
                      "Hozam": r.get("ret"), "Nettó (USD)": net})
     res = pd.DataFrame(rows)
-    done = res[res["Nettó (USD)"].notna()]
-    inv = sum(trades[tk]["parts"] for tk in done["Ticker"]) * amount
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Megvett pozíciók", f"{len(done)} / {len(res)}")
-    c2.metric("Elérte a célárat", f"{(done['Kimenet'] == 'elérte').sum()}",
-              help="A többi: kiszállás a határidőn, nyitott (még tart) vagy nem teljesült a vétel.")
-    c3.metric("Nettó eredmény (USD)", f"{done['Nettó (USD)'].sum():+,.0f}", f"{done['Nettó (USD)'].sum() / inv:+.2%}" if inv else None)
-    c4.metric("Legrosszabb pozíció", f"{done['Hozam'].min():+.1%}" if len(done) else "—")
+    one = res.iloc[0]  # one open position at a time: only the first of the list is bought
+    net, inv = one["Nettó (USD)"], trades[one["Ticker"]].get("parts", 1) * amount
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Megvett cég" if pd.notna(net) else "Első jelölt", one["Ticker"])
+    c2.metric("Kimenet", one["Kimenet"])
+    c3.metric("Nettó eredmény (USD)", f"{net:+,.0f}" if pd.notna(net) else "—", f"{net / inv:+.2%}" if pd.notna(net) else None)
+    if len(res) > 1:
+        st.caption("Egyszerre egy nyitott pozíció: a fenti szám csak a lista első cégére vonatkozik. A többi sor azt mutatja, mi lett volna, ha azt választod helyette.")
     st.dataframe(res, hide_index=True, use_container_width=True,
                  column_config={"Záróár": st.column_config.NumberColumn(format="%.2f"), "Vételár": st.column_config.NumberColumn(format="%.2f"),
                                 "Eladási megbízás": st.column_config.NumberColumn(format="%.2f"),
@@ -762,6 +796,9 @@ else:
     if mode == "Napi döntés":
         from paper.dashboard import show
         show(st, TRADING_DAY)
+        st.stop()
+    if mode == "Szimuláció":
+        simulation_page()
         st.stop()
     if mode == "Visszateszt":
         backtest_page()

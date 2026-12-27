@@ -8,12 +8,12 @@ button{cursor:pointer}#play{background:#365be9;color:white}#bar{display:block;wi
 table{width:100%;text-align:left;white-space:nowrap}td,th{padding:8px;border-bottom:1px solid #edf1fa}
 small{color:#596985}h2{font-size:19px}#summary{font-size:17px;font-weight:bold}
 </style>
-<h2>Portfóliópróba · napi zárás</h2><small id="source"></small>
+<h2>Egyszerre egy nyitott pozíció · napi zárás</h2><small id="source"></small>
 <section><label>Kezdés<input type="date" id="start"></label><label>Vége<input type="date" id="end"></label>
 <div><button id="play">Lejátszás</button><button id="back">−1 nap</button><button id="forward">+1 nap</button><button id="first">Elejére</button>
 <select aria-label="Sebesség" id="speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></div>
-<input id="bar" type="range" aria-label="Tőzsdenap"><strong id="summary"></strong></section>
-<section><h2>Nyitott pozíciók</h2><div id="held"></div></section>
+<input id="bar" type="range" aria-label="Tőzsdenap"><strong id="summary"></strong><p id="result"></p><svg id="curve" role="img" aria-label="Számlaérték" viewBox="0 0 800 100" preserveAspectRatio="none" style="width:100%;height:100px"></svg></section>
+<section><h2>Nyitott pozíció</h2><div id="held"></div></section>
 <section><h2>Kötések a kezdőnaptól</h2><div id="orders"></div></section>
 <script>
 const run=__RUN__, days=run.days, el=id=>document.getElementById(id)
@@ -40,6 +40,10 @@ function draw(n){
   if(k>=a)events.push([days[k].day,ticker,type==='buy'?'Vétel':type==='target'?'Célár':'Lejárat',q.toFixed(5),money(px),money(fee)])
  }
  el('summary').textContent=d.day+' · Számla '+money(d.equity)+' USD · Készpénz '+money(d.cash)+' USD'
+ const sold=events.filter(e=>e[2]!=='Vétel'), wins=sold.filter(e=>e[2]==='Célár').length, base=(days[a-1]||days[a]).equity
+ el('result').textContent='A kezdőnaptól: hozam '+money(100*(d.equity/base-1))+'% · lezárt ügylet '+sold.length+' · ebből célárat elérte '+wins+' · lejárt '+(sold.length-wins)+' · nyitott pozíció '+d.holdings.length
+ const all=days.slice(a,b+1).map(x=>x.equity), low=Math.min(...all), span=Math.max(...all)-low||1
+ el('curve').innerHTML='<polyline fill="none" stroke="#365be9" stroke-width="2" vector-effect="non-scaling-stroke" points="'+all.slice(0,i-a+1).map((v,k)=>800*k/Math.max(b-a,1)+','+(95-90*(v-low)/span)).join(' ')+'"/>'
  table('held',['Papír','Darab','Eredeti vételár USD','Ár USD','Bruttó hozam','Adat'],d.holdings.map(([s,q,p,stale])=>[s,q.toFixed(5),money(basis[s].price),money(p),money(100*(q*p/basis[s].value-1))+'%',stale?'Utolsó ismert ár':'Záróár']))
  table('orders',['Dátum','Papír','Művelet','Darab','Ár USD','Díj USD'],events.reverse())
 }

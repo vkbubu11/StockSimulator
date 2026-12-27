@@ -1,4 +1,5 @@
 """Cash-only replay of ranked close signals, using the shared execution rules."""
+from dataclasses import replace
 from math import isfinite
 
 import pandas as pd
@@ -8,14 +9,15 @@ from strategy.execution import evaluate_trade, fee
 
 
 def simulate(signals, prices, calendar, market_end, initial_cash, cfg=StrategyConfig(),
-             *, sectors=None, sector_limit=None, max_correlation=None, lookback=63):
+             *, reinvest=False, sectors=None, sector_limit=None, max_correlation=None, lookback=63):
     """signals maps decision session to ordered tickers from select_snapshot.
 
     prices maps tickers to adjusted Open, High, Low, Close frames. Calendar must
     extend through all deadlines. Limits apply at admission. sector_limit counts
     simultaneous names per sector. Pearson correlations use the last lookback
     close returns through the decision, never the entry session. Missing risk
-    data blocks admission when its limit is enabled.
+    data blocks admission when its limit is enabled. reinvest puts the whole
+    account into the single allowed position instead of cfg.amount.
 
     Record end-of-day equity at the last known close. A missing expiry price
     freezes the holding and flags the report; never release hypothetical cash.
@@ -29,6 +31,8 @@ def simulate(signals, prices, calendar, market_end, initial_cash, cfg=StrategyCo
         raise ValueError("sector_limit")
     if max_correlation is not None and not (0 <= max_correlation <= 1 and lookback >= 2):
         raise ValueError("correlation settings")
+    if reinvest and cfg.max_positions != 1:
+        raise ValueError("reinvest needs a single position")
     end = pd.Timestamp(market_end)
     picks = {pd.Timestamp(day): list(names) for day, names in signals.items()}
     if not picks or not set(picks).issubset(days) or end not in days or max(picks) > end:
@@ -41,8 +45,9 @@ def simulate(signals, prices, calendar, market_end, initial_cash, cfg=StrategyCo
         returns = {tk: x.Close.pct_change(fill_method=None) for tk, x in bars.items()}
     sectors = sectors or {}
     cash = float(initial_cash)
-    buy_fee = fee(cfg.amount, cfg)
-    cost = cfg.amount + buy_fee
+    amount = cfg.amount
+    buy_fee = fee(amount, cfg)
+    cost = amount + buy_fee
     peak = cash
     positions, history, orders, rejected = {}, [], [], []
 
@@ -79,6 +84,14 @@ def simulate(signals, prices, calendar, market_end, initial_cash, cfg=StrategyCo
         # All orders compete for the same opening balance, before any exit.
         if i > start:
             decision = days[i - 1]
+            if reinvest and not positions:
+                amount = min(cash / (1 + cfg.fee_rate), cash - cfg.minimum_fee)
+                if amount > 0:
+                    cfg = replace(cfg, amount=amount)
+                    buy_fee = cash - amount
+                    cost = cash
+                else:
+                    cost = float("inf")
             for tk in picks.get(decision, [])[:cfg.top_n]:
                 why = rejection(tk, decision)
                 if not why:
