@@ -3,7 +3,7 @@ import Foundation
 // Version 1 of the phone API, see api/README.md. Only in the app target: the widget must not see the sign-in code.
 struct Answer<Body: Decodable>: Decodable {
     let version: Int
-    let state, strategyId, source: String
+    let view, kind, state, strategyId, source: String
     let updated, validUntil, sessionExpires: Date?
     let message, warning: String?
     let data: Body?
@@ -33,8 +33,42 @@ enum Fault: Error, Equatable {
     var endsSession: Bool { self == .unauthorized || self == .expired }
 }
 
+struct Candidates: Decodable {
+    struct Item: Decodable {
+        let ticker: String
+        let close, rank: Double?
+    }
+    let day: String
+    let items: [Item]
+}
+
+struct PaperPortfolio: Decodable {
+    struct Position: Decodable {
+        enum Status: String, Decodable { case held, planned, unconfirmed }
+        let status: Status
+        let ticker, entry, deadline: String
+        let target: Double?
+    }
+    let day: String
+    let position: Position?
+    let closed, reached, unknown: Int
+}
+
+extension Answer where Body == PaperPortfolio {
+    func visiblePosition(at now: Date) -> PaperPortfolio.Position? {
+        guard let position = data?.position else { return nil }
+        if position.status == .planned && !isCurrent(at: now) { return nil }
+        return position
+    }
+}
+
+private struct Refusal: Decodable { let error: String }
+
 func interpret(status: Int, body: Data) -> Result<Answer<Decision>, Fault> {
-    struct Refusal: Decodable { let error: String }
+    decodeReply(status: status, body: body, view: "decision")
+}
+
+func decodeReply<T: Decodable>(status: Int, body: Data, view: String) -> Result<Answer<T>, Fault> {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     decoder.dateDecodingStrategy = .iso8601
@@ -42,15 +76,19 @@ func interpret(status: Int, body: Data) -> Result<Answer<Decision>, Fault> {
         let expired = (try? decoder.decode(Refusal.self, from: body))?.error == "expired"
         return .failure(expired ? .expired : .unauthorized)
     }
-    guard status == 200, let answer = try? decoder.decode(Answer<Decision>.self, from: body), answer.version == 1 else {
+    guard status == 200, let answer = try? decoder.decode(Answer<T>.self, from: body),
+          answer.version == 1, answer.view == view, answer.kind == (view == "candidates" ? "scan" : "paper"),
+          ["fresh", "partial", "stale", "missing"].contains(answer.state),
+          answer.state != "partial" || answer.warning?.isEmpty == false else {
         return .failure(.server)
     }
     return .success(answer)
 }
 
 /// What the screen shows. A reply counts only if no newer request or sign-out came after its request.
-struct Feed {
-    private(set) var answer: Answer<Decision>?
+typealias Feed = ScreenFeed<Decision>
+struct ScreenFeed<T: Decodable> {
+    private(set) var answer: Answer<T>?
     private(set) var fault: Fault?
     private var latest = 0
 
@@ -59,7 +97,7 @@ struct Feed {
         return latest
     }
 
-    mutating func finish(_ request: Int, _ result: Result<Answer<Decision>, Fault>) {
+    mutating func finish(_ request: Int, _ result: Result<Answer<T>, Fault>) {
         guard request == latest else { return }
         switch result {
         case .success(let new):
@@ -138,11 +176,20 @@ struct Connection: Codable, Equatable {
         return try await session.data(for: request)
     }
 
-    func decision() async -> Result<Answer<Decision>, Fault> {
-        guard let (body, response) = try? await send("v1/decision", method: "GET") else { return .failure(.offline) }
-        return interpret(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: body)
+    func fetch<T: Decodable>(_ view: String, as type: T.Type) async -> Result<Answer<T>, Fault> {
+        guard let (body, response) = try? await send("v1/" + view, method: "GET") else { return .failure(.offline) }
+        let result: Result<Answer<T>, Fault> = decodeReply(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: body, view: view)
+        if case .success(let answer) = result, answer.sessionExpires == nil { return .failure(.server) }
+        return result
     }
 
     func end() async { _ = try? await send("v1/session", method: "DELETE") }
 }
 #endif
+
+extension Answer where Body == Decision {
+    var widgetStamp: DecisionStamp? {
+        guard let expires = sessionExpires, let status = DecisionStamp.Status(rawValue: state) else { return nil }
+        return DecisionStamp(status: status, updated: updated, until: validUntil ?? .distantPast, signedInUntil: expires)
+    }
+}

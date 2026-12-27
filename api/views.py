@@ -75,6 +75,16 @@ class Source:
         return last_close(self.now(), self.session)
 
 
+def scan_day(source, scan):
+    """The session of a finished scan made with the frozen settings, or None when its metadata does not prove that."""
+    try:
+        day = pd.Timestamp(scan["date"])
+        proven = scan["closed_session"] is True and scan["lag"] == 756 and day <= source.day() and source.session.is_on_offset(day) and not pd.isna(pd.Timestamp(scan["created"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    return day if proven else None
+
+
 def decision(source):
     day, events, scan, where = source.day(), source.events(), source.scan(), "paper.sqlite3 + scan_latest.joblib"
     if not events:
@@ -83,8 +93,9 @@ def decision(source):
     fresh_buy = "explanation" in v
     if "action" not in v:  # nothing was logged for the last close
         return answer("decision", "paper", "stale", where, None, updated=last_record(events, v["latest"]), message=v["message"])
-    # The coverage of a newer or older scan says nothing about the list this decision was made from.
-    coverage = v["coverage_status"] if v["scan_created"] and v["scan_created"] == scan.get("created") else "unknown"
+    # The coverage of another or an unverifiable scan says nothing about the list this decision was made from.
+    proven = scan_day(source, scan) == day and v["scan"] == scan["date"] and v["scan_created"] == scan["created"]
+    coverage = v["coverage_status"] if proven else "unknown"
     state = "stale" if v["action"] == "buy" and not fresh_buy else "fresh" if coverage == "eligible" else "partial"
     after = day + source.session
     data = dict(day=str(day.date()), action="buy" if fresh_buy else "none", ticker=v.get("ticker") if fresh_buy else None,
@@ -104,8 +115,8 @@ def candidates(source):
     day, scan, where = source.day(), source.scan(), "scan_latest.joblib"
     needed = ["ticker", "price", "rv63", "dv20", "fund", "mc", "ret3y"]
     try:
-        scan_day = pd.Timestamp(scan["date"])
-        if not (scan["closed_session"] is True and scan["lag"] == 756 and scan_day <= day and source.session.is_on_offset(scan_day)):
+        scanned = scan_day(source, scan)
+        if scanned is None:
             raise ValueError("Unverifiable scan")
         # scan.py writes the clock of this computer without a time zone
         updated = pd.Timestamp(scan["created"]).to_pydatetime().astimezone()
@@ -118,11 +129,11 @@ def candidates(source):
     # Only a decision of the frozen rule made from this very scan tells its VIX.
     vix = next((e["vix"] for e in reversed(source.events() or []) if e["kind"] in ("decision", "attempt") and e.get("vix") is not None
                 and e.get("model_id") == FROZEN_ID and e.get("holdout") and e["day"] == scan["date"] == e.get("scan_date") and e.get("scan_created") == scan["created"]), None)
-    data = dict(day=str(scan_day.date()), signal_day=None if vix is None else vix >= FROZEN.min_vix, coverage=status,
+    data = dict(day=str(scanned.date()), signal_day=None if vix is None else vix >= FROZEN.min_vix, coverage=status,
                 items=[dict(ticker=r.ticker, close=number(r.price), rank=number(r.fund)) for r in picks.itertuples()])
-    return answer("candidates", "scan", "stale" if scan_day != day else "fresh" if status == "eligible" else "partial", where, data, updated=updated,
-                  valid_until=at(scan_day + source.session, 16), warning=WARNINGS.get(status),
-                  message="Az előszűrés nem a legutóbbi lezárt napé. " * (scan_day != day) + "A lista nem vételi jelzés.")
+    return answer("candidates", "scan", "stale" if scanned != day else "fresh" if status == "eligible" else "partial", where, data, updated=updated,
+                  valid_until=at(scanned + source.session, 16), warning=WARNINGS.get(status),
+                  message="Az előszűrés nem a legutóbbi lezárt napé. " * (scanned != day) + "A lista nem vételi jelzés.")
 
 
 def portfolio(source):
