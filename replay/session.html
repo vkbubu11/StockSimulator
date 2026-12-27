@@ -1,51 +1,86 @@
 <!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-body{font:15px system-ui;color:#172848;background:#f4f7fc;margin:0;padding:16px}
-section{padding:16px;border-radius:14px;background:white;margin:10px 0;overflow:auto}
-input,select,button{padding:9px;min-height:44px;box-sizing:border-box;border-radius:8px;color:inherit;background:white;border:1px solid #cad6ee;font:inherit;margin:4px}
-button{cursor:pointer}#play{background:#365be9;color:white}#bar{display:block;width:95%;padding:0}
+*{box-sizing:border-box}body{font:14px 'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#142340;background:#f3f6fb;margin:0;padding:4px 0 16px}
+section,article{padding:20px;border:1px solid #e3e9f2;border-radius:17px;background:white;min-width:0}section{margin:0 0 16px}
+h2,p{margin:0;overflow-wrap:anywhere}h2{font-size:18px}p,small,label{color:#5a6983;line-height:1.55}small{font-size:12px}label{font-size:12px;display:grid;gap:3px}
+input,select,button{padding:9px 13px;min-height:44px;max-width:100%;border-radius:10px;color:#142340;background:white;border:1px solid #dce3ee;font:inherit}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #7998ff}
+#play{background:#365be9;color:white}#bar{display:block;width:100%;padding:0;margin:8px 0 0;accent-color:#365be9}
 @media(pointer:coarse){input,select{font-size:16px}}
-table{width:100%;text-align:left;white-space:nowrap}td,th{padding:8px;border-bottom:1px solid #edf1fa}
-small{color:#596985}h2{font-size:19px}#summary{font-size:17px;font-weight:bold}
+.row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}.row>*{min-width:0}.left{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(11em,100%),1fr));gap:16px;margin-bottom:16px}.num{font-size:27px;font-weight:700;margin-top:8px;overflow-wrap:anywhere}
+.up{color:#007a61}.down{color:#c0303f}.dot::before{content:'●';margin-right:5px}
+#curve{display:block;width:100%;height:230px;margin-top:12px}
+.scroll{overflow:auto;max-height:440px;margin-top:14px}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:13px}td,th{padding:12px 10px}th{background:#f6f8fc;color:#5a6983;font-size:12px}td{border-bottom:1px solid #edf1f7}td.up,td.down,td.name{font-weight:700}
+.chip{padding:5px 9px;border-radius:6px;font-size:12px;font-weight:600;background:#eef2fa;color:#496080}.chip.up{background:#def7ef;color:#05695a}.chip.down{background:#ffedef;color:#b02a3a}
 </style>
-<h2>Egyszerre egy nyitott pozíció · napi zárás</h2><small id="source"></small>
-<section><label>Kezdés<input type="date" id="start"></label><label>Vége<input type="date" id="end"></label>
-<div><button id="play">Lejátszás</button><button id="back">−1 nap</button><button id="forward">+1 nap</button><button id="first">Elejére</button>
-<select aria-label="Sebesség" id="speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></div>
-<input id="bar" type="range" aria-label="Tőzsdenap"><strong id="summary"></strong><p id="result"></p><svg id="curve" role="img" aria-label="Számlaérték" viewBox="0 0 800 100" preserveAspectRatio="none" style="width:100%;height:100px"></svg></section>
-<section><h2>Nyitott pozíció</h2><div id="held"></div></section>
-<section><h2>Kötések a kezdőnaptól</h2><div id="orders"></div></section>
+<section><div class="row"><h2>Egyszerre egy nyitott pozíció</h2><h2 id="today"></h2></div><small id="source"></small>
+<div class="row" style="margin-top:14px"><div class="left"><label>Kezdés<input type="date" id="start"></label><label>Vége<input type="date" id="end"></label>
+<button id="play">Lejátszás</button><button id="back">−1 nap</button><button id="forward">+1 nap</button><button id="first">Elejére</button><button id="last">Végére</button></div>
+<label>Sebesség<select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></label></div>
+<input id="bar" type="range" aria-label="Tőzsdenap"><p id="summary" role="alert"></p></section>
+<div id="view"><div class="stats" id="cards"></div>
+<section><div class="row"><h2>Számla értéke</h2><small><span class="up dot">nyereséges eladás</span> &nbsp; <span class="down dot">veszteséges eladás</span></small></div>
+<svg id="curve" role="img" aria-label="Számla értéke"></svg><div class="row"><small id="from"></small><small id="until"></small></div></section>
+<section><h2>Nyitott pozíció</h2><div id="held" class="scroll"></div></section>
+<section><h2>Kötések a kezdőnaptól</h2><div id="orders" class="scroll"></div></section></div>
 <script>
 const run=__RUN__, days=run.days, el=id=>document.getElementById(id)
 let i=0,a=0,b=days.length-1,timer=null
 const money=n=>n.toLocaleString('hu-HU',{minimumFractionDigits:2,maximumFractionDigits:2})
+const sign=r=>r<0?'down':'up', gain=r=>({text:(r<0?'':'+')+money(100*r)+'%',cls:sign(r)})
 el('source').textContent=run.source+' · '+run.strategy.slice(0,12)+' · '+(run.price_basis==='split_units'?'Napi részvényegység (felosztások szerint)':'Felosztásokkal korrigált ár')+' · 1× = 1 tőzsdenap/másodperc'
+// every fill of the run; a sale carries its net return, both fees included
+const fills=[], opened={}
+days.forEach((d,k)=>{for(const [ticker,type,q,px,fee] of d.events){
+ const e={k,ticker,type,q,px,fee}
+ if(type==='buy')opened[ticker]=e
+ else{const o=opened[ticker];e.net=(q*px-fee)/(o.q*o.px+o.fee)-1}
+ fills.push(e)
+}})
+function node(tag,item,box){
+ const n=document.createElement(tag);n.textContent=item.text??item;if(item.cls)n.className=item.cls
+ box.appendChild(n);return n
+}
 function table(id,head,rows){
  const box=el(id);box.replaceChildren()
  if(!rows.length){box.textContent='Nincs megjeleníthető tétel.';return}
  const tab=document.createElement('table')
  for(const line of [head,...rows]){
   const tr=tab.insertRow()
-  for(const item of line){const cell=document.createElement(line===head?'th':'td');cell.textContent=item;tr.appendChild(cell)}
+  for(const item of line)item.chip?node('span',{text:item.text,cls:'chip '+item.chip},node('td','',tr)):node(line===head?'th':'td',item,tr)
  }
  box.appendChild(tab)
+}
+function curve(base,sales){
+ const w=el('curve').clientWidth||800, h=230, values=days.slice(a,b+1).map(d=>d.equity), low=Math.min(base,...values), high=Math.max(base,...values)
+ const x=k=>8+(w-16)*(k-a)/Math.max(b-a,1), y=v=>12+(h-24)*(high-v)/(high-low||1)
+ const line=days.slice(a,i+1).map((d,k)=>x(a+k)+','+y(d.equity)).join(' '), color=days[i].equity<base?'#c0303f':'#365be9'
+ el('curve').setAttribute('viewBox',`0 0 ${w} ${h}`)
+ el('curve').innerHTML=`<path stroke="#9fb0cc" stroke-dasharray="4 5" d="M0 ${y(base)} H${w}"/><polygon fill="${color}" opacity=".1" points="${x(a)},${y(base)} ${line} ${x(i)},${y(base)}"/>
+ <polyline fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round" points="${line}"/>`+sales.map(e=>`<circle cx="${x(e.k)}" cy="${y(days[e.k].equity)}" r="5" stroke="white" stroke-width="1.5" fill="${e.net<0?'#c0303f':'#007a61'}"/>`).join('')
+  +`<circle cx="${x(i)}" cy="${y(days[i].equity)}" r="4" fill="#142340"/>`
 }
 function stop(){clearInterval(timer);timer=null;el('play').textContent='Lejátszás'}
 function draw(n){
  i=Math.max(a,Math.min(n,b));el('bar').value=i
  if(i===b)stop()
- const d=days[i], basis={}, events=[]
- for(let k=0;k<=i;k++)for(const [ticker,type,q,px,fee] of days[k].events){
-  if(type==='buy')basis[ticker]={price:px,value:q*px}
-  if(k>=a)events.push([days[k].day,ticker,type==='buy'?'Vétel':type==='target'?'Célár':'Lejárat',q.toFixed(5),money(px),money(fee)])
+ const d=days[i], bought={}, events=[]
+ for(const e of fills)if(e.k<=i){if(e.type==='buy')bought[e.ticker]=e;if(e.k>=a)events.push(e)}
+ const sold=events.filter(e=>e.type!=='buy'), good=sold.filter(e=>e.net>=0).length, base=(days[a-1]||days[a]).equity
+ const held=d.holdings.map(([s,q,p,stale])=>({s,q,p,stale,o:bought[s],r:q*p/(bought[s].q*bought[s].px)-1}))
+ el('today').textContent=d.day;el('from').textContent=days[a].day;el('until').textContent=days[b].day
+ el('summary').textContent=(i-a+1)+' / '+(b-a+1)+' tőzsdenap'
+ el('cards').replaceChildren()
+ for(const [name,...parts] of [['Számla (USD)',money(d.equity)],['Hozam a kezdőnaptól',gain(d.equity/base-1)],
+   ['Nyitott pozíció',...held.length?held.flatMap(p=>[p.s+' ',gain(p.r)]):['Nincs']],
+   ['Lezárt ügyletek',{text:good+' jó',cls:'up'},' · ',{text:sold.length-good+' rossz',cls:sold.length>good?'down':''}]]){
+  const card=node('article','',el('cards'));node('small',name,card);const num=node('div',{text:'',cls:'num'},card);for(const part of parts)node('span',part,num)
  }
- el('summary').textContent=d.day+' · Számla '+money(d.equity)+' USD · Készpénz '+money(d.cash)+' USD'
- const sold=events.filter(e=>e[2]!=='Vétel'), wins=sold.filter(e=>e[2]==='Célár').length, base=(days[a-1]||days[a]).equity
- el('result').textContent='A kezdőnaptól: hozam '+money(100*(d.equity/base-1))+'% · lezárt ügylet '+sold.length+' · ebből célárat elérte '+wins+' · lejárt '+(sold.length-wins)+' · nyitott pozíció '+d.holdings.length
- const all=days.slice(a,b+1).map(x=>x.equity), low=Math.min(...all), span=Math.max(...all)-low||1
- el('curve').innerHTML='<polyline fill="none" stroke="#365be9" stroke-width="2" vector-effect="non-scaling-stroke" points="'+all.slice(0,i-a+1).map((v,k)=>800*k/Math.max(b-a,1)+','+(95-90*(v-low)/span)).join(' ')+'"/>'
- table('held',['Papír','Darab','Eredeti vételár USD','Ár USD','Bruttó hozam','Adat'],d.holdings.map(([s,q,p,stale])=>[s,q.toFixed(5),money(basis[s].price),money(p),money(100*(q*p/basis[s].value-1))+'%',stale?'Utolsó ismert ár':'Záróár']))
- table('orders',['Dátum','Papír','Művelet','Darab','Ár USD','Díj USD'],events.reverse())
+ curve(base,sold)
+ table('held',['Papír','Bruttó hozam','Vétel napja','Eredeti vételár USD','Ár USD','Darab','Adat'],held.map(p=>[{text:p.s,cls:'name'},gain(p.r),days[p.o.k].day,money(p.o.px),money(p.p),p.q.toLocaleString('hu-HU',{maximumFractionDigits:5}),p.stale?'Utolsó ismert ár':'Záróár']))
+ table('orders',['Dátum','Papír','Művelet','Nettó hozam','Ár USD','Darab','Díj USD'],events.reverse().map(e=>[days[e.k].day,{text:e.ticker,cls:'name'},
+  {text:e.type==='buy'?'Vétel':e.type==='target'?'Célár':'Lejárat',chip:e.type==='buy'?'buy':sign(e.net)},e.type==='buy'?'–':gain(e.net),money(e.px),e.q.toLocaleString('hu-HU',{maximumFractionDigits:5}),money(e.fee)]))
 }
 function play(){
  if(timer){stop();return}
@@ -59,9 +94,10 @@ function range(){
  a=days.findIndex(d=>d.day>=el('start').value)
  b=days.findLastIndex(d=>d.day<=el('end').value)
  const invalid=a<0||b<a||!el('start').value||!el('end').value
- for(const id of ['bar','play','back','forward','first'])el(id).disabled=invalid
- if(invalid){el('summary').textContent='Válassz érvényes tőzsdenapokat.';el('orders').replaceChildren();el('held').replaceChildren();return}
- el('bar').min=a;el('bar').max=b;draw(a)
+ for(const id of ['bar','play','back','forward','first','last'])el(id).disabled=invalid
+ el('view').hidden=invalid
+ if(invalid){el('today').textContent='';el('summary').textContent='Válassz érvényes tőzsdenapokat.';return}
+ el('bar').min=a;el('bar').max=b;draw(b)
 }
 for(const id of ['start','end']){
  const input=el(id);input.min=days[0].day;input.max=days[b].day
@@ -70,7 +106,7 @@ for(const id of ['start','end']){
 el('speed').onchange=()=>{if(timer){stop();play()}}
 el('play').onclick=play
 el('bar').oninput=e=>{stop();draw(+e.target.value)}
-for(const [id,n] of [['first',0],['back',-1],['forward',1]])el(id).onclick=()=>{stop();draw(n?i+n:a)}
+for(const [id,to] of [['first',()=>a],['back',()=>i-1],['forward',()=>i+1],['last',()=>b]])el(id).onclick=()=>{stop();draw(to())}
 document.addEventListener('visibilitychange',stop);range()
+window.onresize=()=>{if(!el('view').hidden)draw(i)}
 </script></html>
-
