@@ -10,6 +10,8 @@ Minta: NYSE-törzsrészvények, 739 jogosult cég. Döntési időszak: 2016-01-0
 
 **Előzetes, nem igazolás:** a cégek újak, de a piaci időszak ugyanaz, mint a fejlesztésé. Igazolt javulást a mérés semmilyen eredménynél nem állít, és a program szabálya nem változik.
 
+**Nyitott feltétel:** a #80 érintetlen minta hiányában külön próbakereskedési naplót kér. Ezt nem indítottuk el, mert egyik szabály sem teljesítette a feltételeket, és elutasított szabályt nem aktiválunk. A jegy ezért nyitva marad, a feltétel módosításához külön döntés kell.
+
 ## A két belépési szabály (#78)
 
 | Szabály | Választás | Jelzés | Heti átlag | 2–3 jelzéses hét | Üres hét | Leghosszabb szünet (hét) | Célárat elérte | Nettó átlag | Bruttó −40%-nál nagyobb veszteség | Függő / ismeretlen |

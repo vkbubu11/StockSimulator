@@ -115,11 +115,12 @@ class LongEntries(unittest.TestCase):
         self.assertGreater(len(picks(P)), 20)
         pd.testing.assert_frame_equal(picks(P), picks(changed))
 
-    def test_a_bar_with_the_open_outside_its_range_is_missing(self):
-        x = bars().head(4)
+    def test_a_bar_outside_its_range_or_not_finite_is_missing(self):
+        x = bars().head(6)
         x.loc[x.index[1], "Low"] = x.loc[x.index[1], ["Open", "Close"]].min() * 1.001
         x.iloc[2, 0] = np.nan
-        self.assertEqual(valid(x).index.tolist(), DAYS[[0, 3]].tolist())
+        x.loc[x.index[3], "High"] = x.loc[x.index[4], "Volume"] = np.inf
+        self.assertEqual(valid(x).index.tolist(), DAYS[[0, 5]].tolist())
 
     def test_one_company_takes_the_best_score_and_counts_unknown_as_failure(self):
         t = pd.DataFrame({"day": DAYS[[0, 0, 9]], "ticker": ["Z", "A", "B"], "raw": ["delisted", "target", "target"], "exit_day": DAYS[[5, 3, 12]], "net": [np.nan, .09, .09]})

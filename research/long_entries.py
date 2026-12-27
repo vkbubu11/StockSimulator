@@ -39,9 +39,9 @@ def sessions(close, macro):
 
 
 def valid(x):
-    """Bars of one stock without the unusable ones (no price, or an open or close outside the day's range), as in paper.runner.settle()."""
+    """Bars of one stock without the unusable ones (no finite price, or an open or close outside the day's range), as in paper.runner.settle()."""
     ends = x[["Open", "Close"]]
-    return x[(x > 0).all(axis=1) & (x["Low"] <= ends.min(axis=1)) & (ends.max(axis=1) <= x["High"])]
+    return x[((x > 0) & (x < np.inf)).all(axis=1) & (x["Low"] <= ends.min(axis=1)) & (ends.max(axis=1) <= x["High"])]
 
 
 def outcomes(x, cal, full):

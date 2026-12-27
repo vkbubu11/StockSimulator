@@ -92,6 +92,7 @@ def text(sample, d, test, covered, rules, weekly):
     return "\n".join(["# Az új belépési szabályok ellenőrzése új cégeken (#80)", "", "Készíti: `python research/entries_check.py`. A terv a futás előtt készült: `docs/entries_protocol.md`.", "",
         f"Minta: {sample}, {d['ticker'].nunique()} jogosult cég. Döntési időszak: {test[0]:%Y-%m-%d} – {test[-1]:%Y-%m-%d}, {len(test)} tőzsdenap, hiányos: {int((~covered).sum())}.", "",
         "## Eredmény", "", verdict, "", "**Előzetes, nem igazolás:** a cégek újak, de a piaci időszak ugyanaz, mint a fejlesztésé. Igazolt javulást a mérés semmilyen eredménynél nem állít, és a program szabálya nem változik.", "",
+        *([] if good else ["**Nyitott feltétel:** a #80 érintetlen minta hiányában külön próbakereskedési naplót kér. Ezt nem indítottuk el, mert egyik szabály sem teljesítette a feltételeket, és elutasított szabályt nem aktiválunk. A jegy ezért nyitva marad, a feltétel módosításához külön döntés kell.", ""]),
         "## A két belépési szabály (#78)", "", *head, *first, "", *gate_head, *gate, "",
         "## Egyszerre egy cég", "", "A nap legmagasabb pontszámú jelzése, amikor szabad a pénz. Az ismeretlen kimenet bukásnak számít.", "", "| Szabály | Ügylet | Célárat nem érte el | Nettó átlag | Legrosszabb |", "|" + "---|" * 5, *single, "",
         "## Heti adaptív küszöb (#79)", "", *head, *second, "", *gate_head, *gate2, "",
