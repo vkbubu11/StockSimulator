@@ -96,3 +96,45 @@ struct History: Decodable {
         return (closed.count, sum / Double(closed.count))
     }
 }
+
+// No account identifiers, symbols, messages, credentials or trading actions cross the app boundary.
+struct DecisionStamp: Codable, Equatable {
+    enum Status: String, Codable { case fresh, partial, stale, missing }
+    let status: Status
+    let updated: Date?
+    let until: Date
+    let signedInUntil: Date
+
+    func status(at date: Date) -> Status {
+        if date >= signedInUntil { return .missing }
+        if status == .missing || status == .stale { return status }
+        return date < until ? status : .stale
+    }
+
+    func changes(after date: Date) -> [Date] {
+        let times = [until, signedInUntil].filter { $0 > date && $0 <= signedInUntil }
+        return Set(times).sorted()
+    }
+
+    #if os(iOS)
+    static var location: URL? {
+        guard let id = Bundle.main.bundleIdentifier else { return nil }
+        let app = Bundle.main.bundleURL.pathExtension == "appex" ? String(id.dropLast(".summary".count)) : id
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group." + app)?
+            .appendingPathComponent("decision-status-v1.json")
+    }
+    #endif
+
+    static func read(from file: URL) -> DecisionStamp? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    static func store(_ value: DecisionStamp?, at file: URL) throws {
+        if let value {
+            try JSONEncoder().encode(value).write(to: file, options: .atomic)
+        } else if FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+}

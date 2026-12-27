@@ -77,3 +77,39 @@ for bad in ["http://192.168.1.2:8520", "https://a:b@pc.example", "https://pc.exa
     assert(serverAddress(bad) == nil)
 }
 print("API answers, late replies, sign-out and addresses OK")
+
+func page<T: Decodable>(_ name: String, _ view: String, _ type: T.Type) -> Result<Answer<T>, Fault> {
+    let url = URL(fileURLWithPath: "../api/fixtures/" + name + ".json")
+    return decodeReply(status: 200, body: try! Data(contentsOf: url), view: view)
+}
+let picks = try page("candidates", "candidates", Candidates.self).get()
+assert(picks.data?.items.map(\.ticker) == ["AAA", "BBB"])
+let planned = try page("portfolio_partial", "portfolio", PaperPortfolio.self).get()
+assert(planned.warning != nil && planned.visiblePosition(at: evening)?.status == .planned)
+assert(planned.visiblePosition(at: opening) == nil)
+let held = try page("portfolio_held", "portfolio", PaperPortfolio.self).get()
+assert(held.data?.position?.status == .held && held.data?.position?.target == 22.3)
+let pendingBuy = try page("portfolio_unconfirmed", "portfolio", PaperPortfolio.self).get()
+assert(!pendingBuy.isCurrent(at: opening) && pendingBuy.data?.position?.status == .unconfirmed)
+if case .success = page("decision_missing", "portfolio", PaperPortfolio.self) { fatalError("Wrong screen") }
+var account = ScreenFeed<PaperPortfolio>()
+let request = account.start()
+account.signOut()
+account.finish(request, .success(held))
+assert(account.answer == nil)
+let stamp = try limited.get().widgetStamp!
+assert(stamp.status(at: evening) == .fresh && stamp.status(at: opening) == .missing)
+let end = opening.addingTimeInterval(600)
+let short = DecisionStamp(status: .partial, updated: evening, until: opening, signedInUntil: end)
+assert(short.changes(after: evening) == [opening, end])
+assert(short.status(at: evening) == .partial && short.status(at: opening) == .stale && short.status(at: end) == .missing)
+let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+try DecisionStamp.store(short, at: file)
+assert(DecisionStamp.read(from: file) == short)
+let fields = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+assert(Set(fields.keys) == Set(["status", "updated", "until", "signedInUntil"]))
+try Data("bad".utf8).write(to: file)
+assert(DecisionStamp.read(from: file) == nil)
+try DecisionStamp.store(nil, at: file)
+assert(!FileManager.default.fileExists(atPath: file.path))
+print("Candidates, paper positions, expiry and widget cache checks OK")
