@@ -4,8 +4,8 @@ import Foundation
 struct Answer<Body: Decodable>: Decodable {
     let version: Int
     let state, strategyId, source: String
-    let updated, validUntil: Date?
-    let message: String?
+    let updated, validUntil, sessionExpires: Date?
+    let message, warning: String?
     let data: Body?
 
     func isCurrent(at now: Date) -> Bool {
@@ -69,6 +69,14 @@ struct Feed {
             fault = new
             if new.endsSession { answer = nil }
         }
+    }
+
+    /// The sign-in can run out while the computer is out of reach: its data must go then too.
+    mutating func expire(at now: Date) {
+        guard let end = answer?.sessionExpires, now >= end else { return }
+        latest += 1
+        answer = nil
+        fault = .expired
     }
 
     mutating func signOut() {

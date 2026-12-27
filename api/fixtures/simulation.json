@@ -8,6 +8,7 @@
   "updated": "2026-12-02T00:00:00Z",
   "valid_until": null,
   "message": "Mentett múltbeli futás, nem aktuális ajánlás.",
+  "warning": null,
   "data": {
     "days": [
       {

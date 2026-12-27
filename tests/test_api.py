@@ -15,7 +15,7 @@ import joblib
 import pandas as pd
 
 from api import views
-from api.server import new_token, serve
+from api.server import new_token, serve, session
 from paper.scan_coverage import PARTIAL_WARNING
 from validation.holdout import FROZEN_ID
 
@@ -29,6 +29,8 @@ TABLE = pd.DataFrame([("AAA", 20., .9, 5e6, .9, 3e9, -.2, 126), ("BBB", 30., .9,
                      columns=["ticker", "price", "rv63", "dv20", "fund", "mc", "ret3y", "h"])
 SCAN = dict(date=MONDAY, created=CREATED, closed_session=True, lag=756, tickers=4, table=TABLE,
             coverage=dict(requested=5, ok=4, missing=0, short=1, stale=0, invalid_price=0, error=0))
+HOLD = SKIP | dict(day="2027-01-05", scan_date="2027-01-05", scan_created="2027-01-05T22:00:00+00:00", recorded_at="2027-01-05T22:05:00+00:00", reason="holding", open_day=MONDAY, open_target=22.3)
+TUESDAY = SCAN | dict(date="2027-01-05", created="2027-01-05T22:00:00+00:00")
 PARTIAL = SCAN | dict(coverage=SCAN["coverage"] | dict(short=0, stale=1))
 
 
@@ -58,9 +60,12 @@ def examples(case):
                                    "trades": [dict(symbol="AAA", entry="2026-12-01", price=10., exit="2026-12-02", gross=.1, target=True)]}}
     good, later = case.source(), "2027-01-05T15:00:00Z"
     out = {"decision_buy": views.decision(good), "candidates": views.candidates(good), "portfolio": views.portfolio(good), "widget_decision": views.widget(good, "decision")}
-    out["decision_partial"] = views.decision(case.source(scan=PARTIAL))
+    partial = case.source(scan=PARTIAL)
+    out |= {"decision_partial": views.decision(partial), "widget_partial": views.widget(partial, "decision"), "portfolio_partial": views.portfolio(partial)}
     out["decision_none"] = views.decision(case.source([SKIP]))
-    out["decision_expired"] = views.decision(case.source(now=later))
+    expired = case.source(now=later)
+    out |= {"decision_expired": views.decision(expired), "portfolio_unconfirmed": views.portfolio(expired)}
+    out["portfolio_held"] = views.portfolio(case.source([BUY, HOLD], TUESDAY, "2027-01-06T00:30:00Z"))
     out["decision_stale"] = views.decision(case.source(now="2027-01-07T00:30:00Z"))
     out["decision_missing"] = views.decision(case.source(None, None))
     with patch.object(views, "archive", lambda: archive):
@@ -71,7 +76,9 @@ def examples(case):
 
 class Views(Case):
     def test_examples_match_the_contract(self):
-        for name, value in examples(self).items():
+        got = examples(self)
+        self.assertEqual(set(got), {f.stem for f in FIXTURES.glob("*.json")})
+        for name, value in got.items():
             with self.subTest(name):
                 self.assertEqual(json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8")), json.loads(json.dumps(value, allow_nan=False)))
 
@@ -88,7 +95,16 @@ class Views(Case):
         self.assertIsNone(views.widget(source, "decision")["data"]["ticker"])
 
     def test_faulty_sources_are_never_fresh(self):
-        self.assertIn(PARTIAL_WARNING, views.decision(self.source(scan=PARTIAL))["message"])
+        source = self.source(scan=PARTIAL)
+        for v in (views.decision(source), views.portfolio(source), views.candidates(source), views.widget(source, "decision")):
+            self.assertEqual((v["state"], v["warning"]), ("partial", PARTIAL_WARNING), v["view"])
+        for scan in (None, SCAN | dict(created="2027-01-04T23:00:00+00:00")):  # the skipped day stays, its source is not proven
+            v = views.decision(self.source([SKIP], scan))
+            self.assertEqual((v["state"], v["data"]["action"], v["data"]["coverage"], v["warning"]), ("partial", "none", "unknown", views.WARNINGS["unknown"]))
+        for wrong in (dict(date="bad"), dict(date=None), dict(date="2027-01-06"), dict(date="2027-01-03"), dict(lag=0), dict(closed_session=False), dict(created="bad"),
+                      dict(created=None), dict(table=None), dict(table=pd.concat([TABLE, TABLE]))):
+            v = views.candidates(self.source(scan=SCAN | wrong))
+            self.assertEqual((v["state"], v["data"]), ("missing", None), wrong)
         self.assertEqual(views.candidates(self.source(scan=PARTIAL))["state"], "partial")
         self.assertEqual(views.candidates(self.source(scan={k: v for k, v in SCAN.items() if k != "coverage"}))["state"], "partial")
         self.assertEqual(views.candidates(self.source(now="2027-01-06T00:30:00Z"))["state"], "stale")
@@ -98,15 +114,23 @@ class Views(Case):
         (self.dir / "scan").write_bytes(b"broken")
         self.assertEqual([v(source)["state"] for v in (views.decision, views.candidates, views.portfolio)], ["missing"] * 3)
 
-    def test_open_position_stays_visible_when_today_was_not_logged(self):
-        v = views.portfolio(self.source(now="2027-01-07T00:30:00Z"))
-        self.assertEqual((v["state"], v["data"]["position"]["ticker"], v["data"]["position"]["opened"]), ("stale", "AAA", True))
+    def test_a_position_is_held_only_when_the_log_proves_it(self):
+        def status(*args, **kw):
+            v = views.portfolio(self.source(*args, **kw))
+            return v["state"], v["data"]["position"]["status"], v["valid_until"]
+        self.assertEqual(status(), ("fresh", "planned", "2027-01-05T14:30:00Z"))
+        self.assertEqual(status(now="2027-01-05T14:30:00Z"), ("stale", "unconfirmed", None))
+        self.assertEqual(status(now="2027-01-07T00:30:00Z"), ("stale", "unconfirmed", None))
+        self.assertEqual(status([BUY, HOLD], TUESDAY, "2027-01-06T00:30:00Z"), ("fresh", "held", "2027-01-06T21:00:00Z"))
+        self.assertEqual(status([BUY, HOLD | dict(open_target=None, reason="price_gap")], TUESDAY, "2027-01-06T00:30:00Z"), ("stale", "unconfirmed", None))
+        self.assertEqual(status([BUY, HOLD], TUESDAY, "2027-01-08T00:30:00Z")[:2], ("stale", "held"))
 
     def test_candidates_are_not_signals_without_the_vix(self):
         listed = views.candidates(self.source())["data"]
         self.assertEqual(([x["ticker"] for x in listed["items"]], listed["signal_day"]), (["AAA", "BBB"], True))
         self.assertFalse(views.candidates(self.source([SKIP]))["data"]["signal_day"])
-        self.assertIsNone(views.candidates(self.source(None))["data"]["signal_day"])
+        for events, scan in ((None, SCAN), ([BUY | dict(model_id="other")], SCAN), ([BUY | dict(holdout=False)], SCAN), ([BUY], SCAN | dict(created="2027-01-04T23:00:00+00:00"))):
+            self.assertIsNone(views.candidates(self.source(events, scan))["data"]["signal_day"])
 
     def test_the_bundled_runs_are_served_as_history(self):
         for strategy in views.STRATEGIES:
@@ -119,9 +143,9 @@ class Views(Case):
 class Server(Case):
     def setUp(self):
         super().setUp()
-        self.session = self.dir / "session.json"
-        self.token = new_token(self.session, self.now)
-        self.server = serve(self.source(), self.session, 0)
+        self.sessions = self.dir / "sessions"
+        self.token = new_token(self.sessions, self.now)
+        self.server = serve(self.source(), self.sessions, 0)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -150,9 +174,28 @@ class Server(Case):
         self.assertEqual(self.ask(), (401, dict(version=1, error="unauthorized")))
 
     def test_a_new_code_ends_the_previous_one_and_is_not_stored(self):
-        fresh = new_token(self.session, self.now)
-        self.assertNotIn(fresh, self.session.read_text())
+        fresh = new_token(self.sessions, self.now)
+        file, = self.sessions.iterdir()
+        self.assertNotIn(fresh, file.name + file.read_text())
         self.assertEqual((self.ask()[0], self.ask(token=fresh)[0]), (401, 200))
+        self.assertEqual(self.ask(token=fresh)[1]["session_expires"], "2027-02-04T00:30:00Z")
+
+    def test_a_late_sign_out_cannot_end_a_newer_session(self):
+        checked = []
+
+        def rotate(*args):  # the new code is made after the old one was accepted, before its file is removed
+            out = session(*args)
+            checked.append(new_token(self.sessions, self.now))
+            return out
+        with patch("api.server.session", rotate):
+            self.assertEqual(self.ask("/v1/session", method="DELETE")[0], 200)
+        self.assertEqual((self.ask()[0], self.ask(token=checked[0])[0]), (401, 200))
+
+    def test_a_damaged_session_is_refused(self):
+        file, = self.sessions.iterdir()
+        for text in ("", "[]", "{}", "5", '{"expires": null}', '{"expires": "bad"}', '{"expires": "2027-06-01T00:00:00"}', '{"expires": 9e99}'):
+            file.write_text(text, encoding="utf-8")
+            self.assertEqual(self.ask(), (401, dict(version=1, error="unauthorized")), text)
 
     def test_a_code_in_the_address_is_refused_and_never_logged(self):
         seen = io.StringIO()

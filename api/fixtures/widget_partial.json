@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "view": "widget",
+  "kind": "paper",
+  "state": "partial",
+  "strategy_id": "29253c62bf2a79796e7aecb433f32ed6e33e2124edcb357f074136baad0276d2",
+  "source": "paper.sqlite3 + scan_latest.joblib",
+  "updated": "2027-01-04T22:05:00Z",
+  "valid_until": "2027-01-05T14:30:00Z",
+  "message": null,
+  "warning": "Hiányos lista; a rangsor nem teljes.",
+  "data": {
+    "day": "2027-01-04",
+    "action": "buy",
+    "ticker": "AAA"
+  },
+  "area": "decision"
+}

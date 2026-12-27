@@ -4,7 +4,6 @@ python -m api.server --new-token   # new sign-in code, shown once; the previous 
 python -m api.server               # http://127.0.0.1:8520, reachable only from this computer"""
 import argparse
 import hashlib
-import hmac
 import json
 import secrets
 import sys
@@ -17,32 +16,36 @@ import pandas as pd
 from api.views import VIEWS, BadRequest, Source, utc
 
 ROOT = Path(__file__).resolve().parents[1]
-SESSION, PORT = ROOT / "data" / "api_session.json", 8520
+SESSIONS, PORT = ROOT / "data" / "api_sessions", 8520
 
 
-def digest(token):
-    return hashlib.sha256(token.encode()).hexdigest()
+def session_file(folder, token):
+    """One file per code, named by its hash: the folder does not give access, and signing out can only remove the own session."""
+    return folder / f"{hashlib.sha256(token.encode()).hexdigest()}.json"
 
 
-def new_token(path, now, days=30):
-    """Only the hash is kept on disk, so the file does not give access."""
+def new_token(folder, now, days=30):
     token = secrets.token_urlsafe(32)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(dict(hash=digest(token), expires=utc(now + pd.Timedelta(days=days)))), encoding="utf-8")
+    folder.mkdir(parents=True, exist_ok=True)
+    fresh = session_file(folder, token)
+    fresh.write_text(json.dumps(dict(expires=utc(now + pd.Timedelta(days=days)))), encoding="utf-8")
+    for old in folder.glob("*.json"):
+        if old != fresh:
+            old.unlink(missing_ok=True)
     return token
 
 
-def session_error(path, header, now):
-    """None, 'unauthorized' or 'expired'. Expiry is only told to the owner of the right code."""
+def session(folder, header, now):
+    """(error or None, file, expiry). Expiry is only told to the owner of the right code; a damaged session is refused."""
     scheme, _, token = (header or "").partition(" ")
+    file = session_file(folder, token.strip())
     try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-        good, expires = hmac.compare_digest(saved["hash"], digest(token.strip())), pd.Timestamp(saved["expires"])
+        expires = pd.Timestamp(json.loads(file.read_text(encoding="utf-8"))["expires"])
+        if scheme.lower() != "bearer" or expires is pd.NaT or expires.tz is None:
+            raise ValueError("Damaged session")
     except (OSError, ValueError, KeyError, TypeError):
-        return "unauthorized"
-    if scheme.lower() != "bearer" or not good:
-        return "unauthorized"
-    return "expired" if now >= expires else None
+        return "unauthorized", file, None
+    return "expired" if now >= expires else None, file, expires
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -60,15 +63,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def handle_request_line(self, method):
-        source, path = self.server.source, self.server.session_path
-        problem = session_error(path, self.headers.get("Authorization"), source.now())
+        source = self.server.source
+        problem, file, expires = session(self.server.sessions, self.headers.get("Authorization"), source.now())
         if problem:
             return 401, dict(version=1, error=problem)
         url = urlsplit(self.path)
         if method == "DELETE":
             if url.path != "/v1/session" or url.query:
                 return 404, dict(version=1, error="not_found")
-            path.unlink(missing_ok=True)
+            file.unlink(missing_ok=True)
             return 200, dict(version=1, signed_out=True)
         name = url.path.removeprefix("/v1/")
         if not url.path.startswith("/v1/") or name not in VIEWS:
@@ -78,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
         if len(dict(pairs)) != len(pairs) or not set(dict(pairs)) <= set(allowed):
             return 400, dict(version=1, error="bad_request")
         try:
-            return 200, view(source, **dict(pairs))
+            return 200, view(source, **dict(pairs)) | dict(session_expires=utc(expires))
         except BadRequest:
             return 400, dict(version=1, error="bad_request")
 
@@ -100,9 +103,9 @@ class Handler(BaseHTTPRequestHandler):
         pass  # the default log prints the whole address, and a wrongly used one could hold a code
 
 
-def serve(source, session_path=SESSION, port=PORT):
+def serve(source, sessions=SESSIONS, port=PORT):
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    server.source, server.session_path = source, Path(session_path)
+    server.source, server.sessions = source, Path(sessions)
     return server
 
 
@@ -113,7 +116,7 @@ def main():
     p.add_argument("--port", type=int, default=PORT)
     args = p.parse_args()
     if args.new_token:
-        print("Belépési kód, 30 napig érvényes, csak most látható:\n" + new_token(SESSION, pd.Timestamp.now(tz="UTC")))
+        print("Belépési kód, 30 napig érvényes, csak most látható:\n" + new_token(SESSIONS, pd.Timestamp.now(tz="UTC")))
         return
     from sim import TRADING_DAY
     server = serve(Source(TRADING_DAY), port=args.port)

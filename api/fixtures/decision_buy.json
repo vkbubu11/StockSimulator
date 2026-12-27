@@ -8,6 +8,7 @@
   "updated": "2027-01-04T22:05:00Z",
   "valid_until": "2027-01-05T14:30:00Z",
   "message": "A 2027-01-04 napi lezárt szűrésben a VIX elérte a 24.5 pontos küszöböt. A feltételeket teljesítő részvények közül ez állt az első helyen a fundamentális rangsorban. Holtversenynél a részvénykód döntött.",
+  "warning": null,
   "data": {
     "day": "2027-01-04",
     "action": "buy",

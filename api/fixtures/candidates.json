@@ -8,6 +8,7 @@
   "updated": "2027-01-04T22:00:00Z",
   "valid_until": "2027-01-05T21:00:00Z",
   "message": "A lista nem vételi jelzés.",
+  "warning": null,
   "data": {
     "day": "2027-01-04",
     "signal_day": true,

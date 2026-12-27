@@ -8,6 +8,7 @@
   "updated": "2026-12-02T00:00:00Z",
   "valid_until": null,
   "message": null,
+  "warning": null,
   "data": {
     "day": "2026-12-02",
     "equity": 1.1,
