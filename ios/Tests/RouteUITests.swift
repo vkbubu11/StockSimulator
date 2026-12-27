@@ -21,7 +21,23 @@ final class RouteUITests: XCTestCase {
         ]
         for (path, title, route) in cases {
             let url = try XCTUnwrap(URL(string: "stocksimulator://" + path))
-            app.open(url)
+            if firstProcess == nil {
+                app.open(url)
+            } else {
+                // XCUIApplication.open launches a new process. Deliver the remaining
+                // links through the OS as a widget would, keeping the app alive.
+                XCUIDevice.shared.system.open(url)
+                let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+                let prompt = springboard.alerts.firstMatch
+                if prompt.waitForExistence(timeout: 3) {
+                    let appName = NSPredicate(format: "label CONTAINS[c] %@", "StockSimulator")
+                    XCTAssertTrue(prompt.staticTexts.matching(appName).firstMatch.exists ||
+                                  prompt.label.localizedCaseInsensitiveContains("StockSimulator"))
+                    let confirm = prompt.buttons.matching(NSPredicate(format: "label IN %@", ["Open", "Megnyitás"] as NSArray)).firstMatch
+                    XCTAssertTrue(confirm.exists)
+                    confirm.tap()
+                }
+            }
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 90), path)
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 45), title)
             let prefix = "stock-route." + route + ":"
