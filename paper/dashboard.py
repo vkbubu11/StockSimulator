@@ -2,7 +2,7 @@
 import sqlite3
 from math import isfinite
 
-from paper.scan_coverage import coverage_status, show_coverage
+from paper.scan_coverage import PARTIAL_WARNING, coverage_status, show_coverage
 
 import pandas as pd
 
@@ -85,30 +85,46 @@ EXCLUSIONS = {"price": "Ár", "volatility": "Volatilitás", "turnover": "Forgalo
 
 
 def decision_card(events, day, session, scan, *, now=None):
-    """Only show a new buy card when its source and coverage are demonstrable.
+    """Only show a new buy card from a demonstrable scan/decision pair.
+
+    A scanner-accepted partial list is allowed with an explicit warning;
+    unknown coverage or mismatched provenance is still rejected.
 
     Historical/holding records remain visible; this does not change any decision
     in the frozen paper ledger or the underlying strategy.
     """
     view = snapshot(events, day, session)
+    status, _ = coverage_status(scan)
+    view["coverage_status"] = status
+    view["coverage_warning"] = PARTIAL_WARNING if status == "partial" else None
     if view.get("action") != "buy":
         return view
     key = str(day.date())
-    status, _ = coverage_status(scan)
     source_ok = (isinstance(scan, dict) and scan.get("date") == key
                  and scan.get("closed_session") is True and scan.get("lag") == 756
                  and bool(view.get("scan_created")) and scan.get("created") == view["scan_created"]
                  and bool(view.get("snapshot_id")) and view.get("scan") == key)
     opening = (day + session + pd.Timedelta(hours=9, minutes=30)).tz_localize("America/New_York")
     expired = now is not None and pd.Timestamp(now).tz_convert("America/New_York") >= opening
-    if not (source_ok and status == "eligible" and view.get("reason") == "first_ranked"
+    if not (source_ok and status in ("eligible", "partial") and view.get("reason") == "first_ranked"
             and view.get("ticker") and isfinite(view.get("reference", float("nan")))):
         for name in ("ticker", "entry", "deadline", "target", "reference", "explanation"):
             view.pop(name, None)
-        view["message"] = "A vételi próbajelzés forrása vagy lefedettsége nem igazolható. Nincs megjeleníthető új vételi javaslat."
+        refreshed = (isinstance(scan, dict) and scan.get("date") == key
+                     and view.get("scan") == key and bool(view.get("scan_created"))
+                     and bool(scan.get("created")) and scan["created"] != view["scan_created"])
+        if refreshed:
+            view["message"] = ("Az előszűrés a döntés óta frissült; a naplózott döntés a korábbi listán alapul. "
+                               "Nincs megjeleníthető új vételi javaslat.")
+        else:
+            view["message"] = "A vételi próbajelzés forrása vagy lefedettsége nem igazolható. Nincs megjeleníthető új vételi javaslat."
     elif expired:
         view.pop("explanation", None)
         view["message"] = "A próbavétel nyitási időablaka lezárult. Nincs új vételi javaslat; a naplózott próba korábbi döntés."
+    elif status == "partial":
+        view["explanation"] = view["explanation"].replace(
+            "A feltételeket teljesítő részvények közül",
+            "A rendelkezésre álló listában a feltételeket teljesítő részvények közül")
     return view
 
 

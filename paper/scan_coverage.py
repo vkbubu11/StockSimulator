@@ -2,6 +2,8 @@
 from collections.abc import Mapping
 from numbers import Integral
 
+PARTIAL_WARNING = "Hiányos lista; a rangsor nem teljes."
+
 LABELS = {
     "missing": "Hiányzó árfolyam",
     "short": "Túl rövid idősor",
@@ -37,7 +39,7 @@ def show_coverage(st, scan):
         return status
     label = f"Előszűrés lefedettsége: {c['ok']}/{c['requested']} részvény számolható."
     if status == "partial":
-        st.warning(label + " Hiányos lista; a rangsor nem teljes.")
+        st.warning(label + " " + PARTIAL_WARNING)
     else:
         st.caption(label)
     details = " · ".join(f"{name}: {c[key]}" for key, name in LABELS.items() if c[key])

@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock
 import pandas as pd
 from paper.dashboard import decision_card
-from paper.scan_coverage import coverage_status, show_coverage
+from paper.scan_coverage import PARTIAL_WARNING, coverage_status, show_coverage
 from validation.holdout import FROZEN_ID
 
 DAY = pd.Timestamp("2027-01-04")
@@ -32,6 +32,8 @@ class CoverageCard(unittest.TestCase):
         v = self.card([BUY], SCAN)
         self.assertEqual(v["ticker"], "AAA")
         self.assertIn("explanation", v)
+        self.assertEqual(v["coverage_status"], "eligible")
+        self.assertIsNone(v["coverage_warning"])
         self.assertEqual(v["excluded"], {"company": 2})
 
     def test_opening_window_expiry(self):
@@ -43,14 +45,43 @@ class CoverageCard(unittest.TestCase):
         self.assertIn("lezárult", v["message"])
 
     def test_bad_source_hides_new_buy(self):
-        for scan in ({}, dict(SCAN, created="other"), dict(SCAN, date="2027-01-03"),
-                     dict(SCAN, coverage=dict(SCAN["coverage"], short=0, stale=1)),
-                     dict(SCAN, coverage=dict(SCAN["coverage"], short=0, error=1))):
+        for scan in ({}, dict(SCAN, date="2027-01-03"),
+                     dict(SCAN, closed_session=False), dict(SCAN, lag=0),
+                     dict(SCAN, coverage=dict(SCAN["coverage"], ok=0)),
+                     dict(SCAN, tickers=5)):
             with self.subTest(scan=scan):
                 v = self.card([BUY], scan)
                 self.assertNotIn("ticker", v)
                 self.assertNotIn("explanation", v)
                 self.assertIn("nem igazolható", v["message"])
+
+    def test_partial_authenticated_scan(self):
+        for fault in ("stale", "error", "missing", "invalid_price"):
+            counts = dict(SCAN["coverage"], requested=3418, ok=3114, short=303)
+            counts[fault] = 1
+            scan = dict(SCAN, tickers=3114, coverage=counts)
+            with self.subTest(fault=fault):
+                v = self.card([BUY], scan)
+                self.assertEqual(v["ticker"], "AAA")
+                self.assertIn("rendelkezésre álló listában", v["explanation"])
+                self.assertEqual(v["coverage_status"], "partial")
+                self.assertEqual(v["coverage_warning"], PARTIAL_WARNING)
+                st = Mock()
+                show_coverage(st, scan)
+                self.assertIn(PARTIAL_WARNING, st.warning.call_args.args[0])
+                # Even a valid partial scan cannot turn an expired decision into a new signal.
+                expired = decision_card([BUY], DAY, pd.offsets.BDay(), scan,
+                                        now=pd.Timestamp("2027-01-05T14:30:00Z"))
+                self.assertNotIn("explanation", expired)
+                self.assertIn("lezárult", expired["message"])
+
+    def test_refreshed_scan_hides_new_buy(self):
+        for scan in (dict(SCAN, created="other"),
+                     dict(SCAN, created="other", coverage=dict(SCAN["coverage"], short=0, stale=1))):
+            v = self.card([BUY], scan)
+            self.assertNotIn("ticker", v)
+            self.assertNotIn("explanation", v)
+            self.assertIn("döntés óta frissült", v["message"])
 
     def test_legacy_or_forged_buy(self):
         for event in (dict(BUY, snapshot_id=None), dict(BUY, scan_created=None)):
