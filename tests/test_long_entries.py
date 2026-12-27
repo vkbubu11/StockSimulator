@@ -3,7 +3,8 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from research.long_entries import CFG, choose, matched, outcomes, pick_rule, report, sessions
+from research.long_entries import CFG, choose, eligible_cases, matched, one_company, outcomes, pick_rule, report, sessions, valid
+from risk.downside import EPOCH, FILED
 from strategy.execution import evaluate_trade
 from strategy.long_entries import Breakout, Pullback, features, score, signals
 
@@ -92,6 +93,39 @@ class LongEntries(unittest.TestCase):
         r, book = report(t, covered, P, covered.index.union(pd.bdate_range("2020-02-03", periods=200)))
         self.assertEqual((r["counts"], r["empty"], len(r["calendar"])), ([1, 0, 0, 0], 3, 18))
         self.assertEqual(book["orders"]["day"].tolist(), [days[5], days[10]])
+
+    def test_later_prices_do_not_change_earlier_signals(self):
+        days = pd.bdate_range("2016-01-01", periods=1200)
+        r, tickers, cut = np.random.default_rng(3), list("ABCDEF"), days[900]
+        c = 50 * np.exp(np.cumsum(r.normal(.0004, .02, (len(days), len(tickers))), axis=0))
+        fields = {"Open": c * .999, "High": c * 1.01, "Low": c * .99, "Close": c, "Volume": r.uniform(1e6, 4e6, c.shape)}
+        P = pd.concat({k: pd.DataFrame(v, days, tickers) for k, v in fields.items()}, axis=1)
+        macro = pd.DataFrame({"^GSPC": 100., "^VIX": 20.}, days)
+        ends = pd.date_range("2016-01-31", days[-1], freq="ME")
+        panel = pd.concat([pd.DataFrame({"ticker": t, "date": ends, "mc": 5e9, "rank": .9, **{k: 1. for k in FILED if k not in ("mc", "rank")},
+                                         "t": (ends - EPOCH).days - 5}) for t in tickers])
+        names = pd.DataFrame({"Symbol": tickers, "Name": "Common Stock"})
+
+        def picks(prices):
+            d, covered = eligible_cases(prices, macro, panel, names)
+            t = choose(d, covered.index, lambda day: Pullback(.05))[0]
+            return t.loc[t["day"] <= cut, ["day", "ticker"]].reset_index(drop=True)
+        changed = P.copy()
+        changed.loc[changed.index > cut] *= r.uniform(.3, 3, changed.shape[1])
+        self.assertGreater(len(picks(P)), 20)
+        pd.testing.assert_frame_equal(picks(P), picks(changed))
+
+    def test_a_bar_outside_its_range_or_not_finite_is_missing(self):
+        x = bars().head(6)
+        x.loc[x.index[1], "Low"] = x.loc[x.index[1], ["Open", "Close"]].min() * 1.001
+        x.iloc[2, 0] = np.nan
+        x.loc[x.index[3], "High"] = x.loc[x.index[4], "Volume"] = np.inf
+        self.assertEqual(valid(x).index.tolist(), DAYS[[0, 5]].tolist())
+
+    def test_one_company_takes_the_best_score_and_counts_unknown_as_failure(self):
+        t = pd.DataFrame({"day": DAYS[[0, 0, 9]], "ticker": ["Z", "A", "B"], "raw": ["delisted", "target", "target"], "exit_day": DAYS[[5, 3, 12]], "net": [np.nan, .09, .09]})
+        one = one_company(t)
+        self.assertEqual((one["ticker"].tolist(), one["failed"].tolist()), (["Z", "B"], [True, False]))
 
 
 if __name__ == "__main__":

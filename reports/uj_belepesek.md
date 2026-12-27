@@ -11,7 +11,7 @@ A paramétert minden évre az addig lezárult ügyletek választják: a heti 2�
 1. **Egyik szabály sem javít.** A visszahúzódás 69,8%-ban, a kitörés 70,7%-ban érte el a célárat. Egy hasonló volatilitású cég véletlen választása ugyanazokon a napokon 71,7%-ot és 70,3%-ot adott.
 2. **A visszahúzódás a fundamentális rangnál rosszabb** (69,8% a 74,3% ellen, a különbség hibahatáron túli). A kitörésnél a különbség a hibahatáron belül van.
 3. **A magasabb találati arányt a volatilitás és az ijedt piac adja, nem a belépési minta.** A szűkebb változatok 80% fölötti aránya mellett a hasonló volatilitású kontroll is magas.
-4. **Egy céget tartva túl sok a bukás:** 45 ügyletből 9, illetve 36-ból 12 nem érte el a célárat.
+4. **Egy céget tartva túl sok a bukás:** 35 ügyletből 10, illetve 43-ból 11 nem érte el a célárat.
 5. **Egyik szabályt sem javaslom bevezetni.** A heti 2–3 jelzés teljesíthető, de a jobb találati arány nem.
 
 ## Eredmény
@@ -80,12 +80,12 @@ Az időszakot más vizsgálatok is használták, ezért a mérés kedvező eredm
 
 ## Egyszerre egy cég
 
-A nap első jelzése, amikor szabad a pénz.
+A nap legmagasabb pontszámú jelzése, amikor szabad a pénz.
 
 | Szabály | Ügylet | Célárat nem érte el | Nettó átlag | Legrosszabb |
 |---|---|---|---|---|
-| Visszahúzódás | 45 | 9 | +4,9% | -25,6% |
-| Kitörés | 36 | 12 | +1,8% | -44,5% |
+| Visszahúzódás | 35 | 10 | +4,0% | -23,7% |
+| Kitörés | 43 | 11 | +3,9% | -58,0% |
 
 ## Minden kipróbált változat
 
