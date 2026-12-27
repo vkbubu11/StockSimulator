@@ -40,6 +40,15 @@ struct Candidates: Decodable {
     }
     let day: String
     let items: [Item]
+    let signalDay: Bool?
+
+    var signalDescription: String {
+        switch signalDay {
+        case true?: return "Jelzésnap. A tényleges döntést a Döntés nézet mutatja."
+        case false?: return "Ezen a napon a szabály nem vesz."
+        case nil: return "Nem igazolható, hogy jelzésnap volt-e."
+        }
+    }
 }
 
 struct PaperPortfolio: Decodable {
@@ -190,6 +199,7 @@ struct Connection: Codable, Equatable {
 extension Answer where Body == Decision {
     var widgetStamp: DecisionStamp? {
         guard let expires = sessionExpires, let status = DecisionStamp.Status(rawValue: state) else { return nil }
-        return DecisionStamp(status: status, updated: updated, until: validUntil ?? .distantPast, signedInUntil: expires)
+        return DecisionStamp(status: status, updated: updated, until: validUntil ?? .distantPast,
+                             signedInUntil: expires, notice: warning.map { DecisionStamp.Notice(message: $0) })
     }
 }
