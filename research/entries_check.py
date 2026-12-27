@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 import pandas as pd
 from joblib import Parallel, delayed
 from fundamental_study import panel
-from research.long_entries import CFG, D, F, FIRST_YEAR, HERE, choose, eligible_cases, evaluate, one_company
+from research.long_entries import CFG, D, F, FIRST_YEAR, HERE, choose, eligible_cases, evaluate, one_company, valid
 from research.run_weekly_control import FIELDS, experiment
 from strategy.long_entries import Breakout, Pullback
 from validation.splits import HOLDOUT_START
@@ -53,7 +53,7 @@ def measured(sample):
         return dict(rule=r, rank=rc, chance=chance, one=one_company(t))
 
     def weekly():
-        bars = {t: P.xs(t, axis=1, level=1)[list(FIELDS)].astype(float).reindex(cal) for t in d["ticker"].unique()}
+        bars = {t: valid(P.xs(t, axis=1, level=1)[list(FIELDS)].astype(float)).reindex(cal) for t in d["ticker"].unique()}
         return experiment(d, bars, cal, {k: bool(v) for k, v in covered.items()})[2]
     *rules, adaptive = Parallel(3)([*(delayed(entry)(name) for name in RULES), delayed(weekly)()])
     return d, test, covered[test], dict(zip(RULES, rules)), adaptive
@@ -95,7 +95,8 @@ def text(sample, d, test, covered, rules, weekly):
         "## A két belépési szabály (#78)", "", *head, *first, "", *gate_head, *gate, "",
         "## Egyszerre egy cég", "", "A nap legmagasabb pontszámú jelzése, amikor szabad a pénz. Az ismeretlen kimenet bukásnak számít.", "", "| Szabály | Ügylet | Célárat nem érte el | Nettó átlag | Legrosszabb |", "|" + "---|" * 5, *single, "",
         "## Heti adaptív küszöb (#79)", "", *head, *second, "", *gate_head, *gate2, "",
-        "## Korlátok", "", "- Csak ma is jegyzett cégek szerepelnek (#31), ezért az összes arány szépített. A kontrollok ugyanebből a körből valók.",
+        "## Korlátok", "", *([] if "próbafutás" in sample else ["- Az első futás eredmény előtt megállt egy hibás árfolyamsoron (HUBB, 2021-05-05: a nyitó a napi minimum alatt). Az ilyen nap most hiányzónak számít, ahogy a próbakereskedési naplóban is."]),
+        "- Csak ma is jegyzett cégek szerepelnek (#31), ezért az összes arány szépített. A kontrollok ugyanebből a körből valók.",
         "- A különböző cégek ügyletei időben átfednek. Ezt a 26 hetes blokkok kezelik, de a válságok száma ettől nem nő.",
         "- A NYSE-mintát a #12 a fagyasztott szabállyal már egyszer mérte. Ezeket a szabályokat nem.",
         f"- A #44 mintájához és a {HOLDOUT_START:%Y-%m-%d} utáni adatokhoz a mérés nem nyúl.", ""])

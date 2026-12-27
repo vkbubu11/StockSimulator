@@ -38,6 +38,12 @@ def sessions(close, macro):
     return covered.loc[:covered.index[covered][-1]]
 
 
+def valid(x):
+    """Bars of one stock without the unusable ones (no price, or an open or close outside the day's range), as in paper.runner.settle()."""
+    ends = x[["Open", "Close"]]
+    return x[(x > 0).all(axis=1) & (x["Low"] <= ends.min(axis=1)) & (ends.max(axis=1) <= x["High"])]
+
+
 def outcomes(x, cal, full):
     """evaluate_trade() for every session of one stock at once (raw, gross, exit position); x is indexed by cal, gaps as NaN."""
     o, h, c = (x[k].to_numpy(float) for k in ("Open", "High", "Close"))
@@ -72,7 +78,7 @@ def eligible_cases(P, macro, panel, names):
         if ticker in spac or ticker not in P["Close"]:
             continue
         x = P.xs(ticker, axis=1, level=1)[F].astype(float).reindex(cal)
-        x = x.where((x > 0).all(axis=1)).dropna()
+        x = valid(x)
         f = features(x)
         z = f[(f.index >= "2013-01-01") & covered[f.index].to_numpy() & (f["turnover"] >= 5e6) & f["vol63"].notna()].rename_axis("day").reset_index()
         z = attach_filed(z, g)
@@ -156,8 +162,7 @@ def same_count_by_rank(by_day, picks, rule_for):
 def report(t, covered, P, full):
     """validation.weekly.measure() with the account curve of the shared portfolio engine."""
     sig = {k: list(g["ticker"]) for k, g in t.groupby("day")}
-    prices = {k: P.xs(k, axis=1, level=1)[F[:4]].astype(float) for k in t["ticker"].unique()}
-    prices = {k: x[(x > 0).all(axis=1)] for k, x in prices.items()}
+    prices = {k: valid(P.xs(k, axis=1, level=1)[F[:4]].astype(float)) for k in t["ticker"].unique()}
     cash = CFG.max_positions * (CFG.amount + fee(CFG.amount, CFG))
     book = simulate(sig, prices, full, full[full < HOLDOUT_START][-1], cash, CFG)
     status = np.where(~t["known"], "unknown", np.where(t["raw"] == "target", "target", "miss"))

@@ -38,6 +38,10 @@ A #77 szerint, mind egyszerre: a találati különbség 95%-os tartománya nulla
 
 A jelentés közli még: üres hetek, leghosszabb szünet, nettó átlag, 40%-nál nagyobb veszteségek, és az eredmény akkor, ha valaki egyszerre csak egy céget tart.
 
+## Ismétlés oka
+
+Az első futás (2026-12-27, de28001) hibával megállt, **mielőtt bármilyen eredményt kiírt volna**: a HUBB 2021-05-05-i nyitója 0,12%-kal a napi minimum alatt van (1 sor a 2,6 millióból), és a közös kiértékelő ezt elutasítja. Az ilyen nap most hiányzónak számít, ugyanúgy, mint a `paper.runner.settle()` függvényben. Más nem változott. A NASDAQ-mintában nincs ilyen sor.
+
 ## Sorrend
 
 1. Próbafutás a NASDAQ-mintán: a kódnak a #78 és a #79 közölt számait kell visszaadnia. **Megtörtént, minden szám egyezik.**
