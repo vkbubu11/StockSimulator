@@ -1,6 +1,6 @@
 import Foundation
 
-enum Area: String, CaseIterable {
+enum Area: String, CaseIterable, Sendable {
     case results, simulation, calculator, search, targets, backtest, decision
     var title: String {
         switch self {
@@ -15,7 +15,7 @@ enum Area: String, CaseIterable {
     }
 }
 
-enum Strategy: String, CaseIterable {
+enum Strategy: String, CaseIterable, Sendable {
     case adaptive30, base, adaptive, fixed30
     var name: String {
         switch self {
@@ -94,5 +94,66 @@ struct History: Decodable {
         guard !closed.isEmpty else { return nil }
         let sum = closed.reduce(0.0) { $0 + (1 + $1.gross) * (1 - fee) / (1 + fee) - 1 }
         return (closed.count, sum / Double(closed.count))
+    }
+}
+
+// No account identifiers, symbols, messages, credentials or trading actions cross the app boundary.
+struct DecisionStamp: Codable, Equatable {
+    enum Status: String, Codable { case fresh, partial, stale, missing }
+    // Only local warning codes may be shared. Never persist free text from the server.
+    enum Notice: String, Codable {
+        case incomplete, unverified
+        init(message: String) {
+            self = message == Notice.incomplete.text ? .incomplete : .unverified
+        }
+        var text: String {
+            switch self {
+            case .incomplete: return "Hiányos lista; a rangsor nem teljes."
+            case .unverified: return "Az előszűrés lefedettsége nem igazolható."
+            }
+        }
+    }
+    let status: Status
+    let updated: Date?
+    let until: Date
+    let signedInUntil: Date
+    var notice: Notice? = nil
+
+    func warning(at date: Date) -> String? {
+        guard status(at: date) != .missing else { return nil }
+        return notice?.text ?? (status == .partial ? Notice.unverified.text : nil)
+    }
+
+    func status(at date: Date) -> Status {
+        if date >= signedInUntil { return .missing }
+        if status == .missing || status == .stale { return status }
+        return date < until ? status : .stale
+    }
+
+    func changes(after date: Date) -> [Date] {
+        let times = [until, signedInUntil].filter { $0 > date && $0 <= signedInUntil }
+        return Set(times).sorted()
+    }
+
+    #if os(iOS)
+    static var location: URL? {
+        guard let id = Bundle.main.bundleIdentifier else { return nil }
+        let app = Bundle.main.bundleURL.pathExtension == "appex" ? String(id.dropLast(".summary".count)) : id
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group." + app)?
+            .appendingPathComponent("decision-status-v1.json")
+    }
+    #endif
+
+    static func read(from file: URL) -> DecisionStamp? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    static func store(_ value: DecisionStamp?, at file: URL) throws {
+        if let value {
+            try JSONEncoder().encode(value).write(to: file, options: .atomic)
+        } else if FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
     }
 }

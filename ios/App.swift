@@ -14,6 +14,9 @@ struct StockSimulatorApp: App {
                     Picker("Munkaterület", selection: $route.area) {
                         ForEach(Area.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
+                    #if STOCK_ROUTE_TEST && targetEnvironment(simulator)
+                    .accessibilityIdentifier("stock-route.\(route.area.rawValue).\(route.strategy.rawValue).\(route.symbol):\(ProcessInfo.processInfo.processIdentifier)")
+                    #endif
                     if route.area == .calculator {
                         Calculator()
                     } else if route.area == .decision {
