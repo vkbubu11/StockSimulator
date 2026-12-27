@@ -1,6 +1,6 @@
 """Két új long belépési szabály időrendi mérése (#78) -> reports/uj_belepesek.md
 
-python research/long_entries.py --build   # data/entry_cases.parquet: minden jogosult cég minden napja a kimenetével
+python research/long_entries.py --build   # data/entry_cases.parquet: minden jogosult cég minden napja a kimenetével; data/entry_sessions.parquet: minden tőzsdenap és a lefedettsége
 python research/long_entries.py           # szabályválasztás és jelentés
 
 Jogosult: a fagyasztott szabály cégszűrője (cégérték, fundamentális rang, nem SPAC), legalább 5M USD napi forgalom. VIX-feltétel nincs.
@@ -29,6 +29,15 @@ GRID = {"Visszahúzódás": [Pullback(*p) for p in product((.05, .1, .15), (0., 
         "Kitörés": [Breakout(*p) for p in product(LOOKBACKS, (1.5, 2., 3.), (0., .4, .6))]}
 
 
+def sessions(close, macro):
+    """Every exchange session of the price table (days with an S&P 500 close) -> does the table cover it. 
+    A day without an eligible company stays in; a partly downloaded end is cut off."""
+    days = macro.index[macro["^GSPC"].notna()]
+    days = days[(days >= close.index[0]) & (days <= close.index[-1])]
+    covered = pd.Series(days.isin(complete_sessions(close.drop(columns=["SPY", "^VIX"], errors="ignore"))), days, name="covered")
+    return covered.loc[:covered.index[covered][-1]]
+
+
 def outcomes(x, cal, full):
     """evaluate_trade() for every session of one stock at once (raw, gross, exit position); x is indexed by cal, gaps as NaN."""
     o, h, c = (x[k].to_numpy(float) for k in ("Open", "High", "Close"))
@@ -55,8 +64,9 @@ def outcomes(x, cal, full):
 def build():
     P, macro, panel = pd.read_parquet(D / "prices_all.parquet"), pd.read_parquet(D / "macro.parquet"), pd.read_parquet(D / "fund_panel.parquet")
     P = P.loc[P.index < HOLDOUT_START]
-    cal = complete_sessions(P["Close"].drop(columns=["SPY", "^VIX"], errors="ignore"))
-    cal = cal[cal.isin(macro.index)]
+    covered = sessions(P["Close"], macro)
+    covered.to_frame().to_parquet(D / "entry_sessions.parquet")
+    cal = covered.index
     full = cal.union(pd.bdate_range(cal[-1] + pd.Timedelta(days=1), periods=200))
     names = pd.read_csv(D / "nasdaq.csv", keep_default_na=False)
     spac, parts = set(names.loc[names["Name"].str.contains("Acquisition|Merger Corp", case=False), "Symbol"]), []
@@ -66,7 +76,7 @@ def build():
         x = P.xs(ticker, axis=1, level=1)[F].astype(float).reindex(cal)
         x = x.where((x > 0).all(axis=1)).dropna()
         f = features(x)
-        z = f[(f.index >= "2013-01-01") & (f["turnover"] >= 5e6) & f["vol63"].notna()].rename_axis("day").reset_index()
+        z = f[(f.index >= "2013-01-01") & covered[f.index].to_numpy() & (f["turnover"] >= 5e6) & f["vol63"].notna()].rename_axis("day").reset_index()
         z = attach_filed(z, g)
         z = z[(z["mc"] >= CFG.min_market_cap) & (z["rank"] >= CFG.min_fund_rank)]
         if z.empty:
@@ -139,7 +149,7 @@ def same_count_by_rank(by_day, picks, rule_for):
     return rows
 
 
-def report(t, days, P, full):
+def report(t, covered, P, full):
     """validation.weekly.measure() with the account curve of the shared portfolio engine."""
     sig = {k: list(g["ticker"]) for k, g in t.groupby("day")}
     prices = {k: P.xs(k, axis=1, level=1)[F[:4]].astype(float) for k in t["ticker"].unique()}
@@ -148,7 +158,7 @@ def report(t, days, P, full):
     book = simulate(sig, prices, full, full[full < HOLDOUT_START][-1], cash, CFG)
     status = np.where(~t["known"], "unknown", np.where(t["raw"] == "target", "target", "miss"))
     rows = list(zip(t["day"], t["ticker"], status, t["gross"], t["net"]))
-    return measure(rows, dict.fromkeys(days, True), book["daily"]["equity"]), book
+    return measure(rows, {k: bool(v) for k, v in covered.items()}, book["daily"]["equity"]), book
 
 
 def main():
@@ -156,10 +166,12 @@ def main():
     d = pd.read_parquet(D / "entry_cases.parquet")
     P = pd.read_parquet(D / "prices_all.parquet", columns=[str((k, t)) for k in F[:4] for t in sorted(d["ticker"].unique())])
     P = P.loc[P.index < HOLDOUT_START]
-    cal = pd.DatetimeIndex(sorted(d["day"].unique()))
+    covered = pd.read_parquet(D / "entry_sessions.parquet")["covered"].loc["2013":]
+    cal = covered.index
     full = cal.union(pd.bdate_range(cal[-1] + pd.Timedelta(days=1), periods=200))
-    mature = d.groupby("day")["deadline"].first()
-    test = cal[(cal.year >= FIRST_YEAR) & (cal <= mature.index[mature <= cal[-1]][-1])]
+    entry = full[1:len(cal) + 1]
+    last = full[full.searchsorted(entry + pd.DateOffset(months=CFG.horizon), side="right") - 1]
+    test = cal[(cal.year >= FIRST_YEAR) & (last <= cal[-1])]
     by_day = dict(tuple(d.groupby("day")))
     pct = lambda v, s="": "–" if v is None or pd.isna(v) else f"{100 * v:{s}.1f}%".replace(".", ",")
     dec = lambda v: f"{v:.2f}".replace(".", ",")
@@ -173,7 +185,7 @@ def main():
         rule_for = lambda day, c=chosen: c[day.year]
         t, selector = choose(d, test, rule_for)
         control = d.loc[same_count_by_rank(by_day, t, rule_for)]
-        m, (r, book), (rc, _) = matched(d, by_day, t), report(t, test, P, full), report(control, test, P, full)
+        m, (r, book), (rc, _) = matched(d, by_day, t), report(t, covered[test], P, full), report(control, covered[test], P, full)
         assert book["orders"]["action"].eq("target").sum() == (t["raw"] == "target").sum()  # the outcomes at once agree with the engine
         k, week = t["known"].to_numpy(), t["day"].dt.to_period("W-SUN").astype(str)
         g = pd.DataFrame({"hit": m["hit"], "n": 1.})[k].groupby(week[k]).sum().reindex(r["weeks"], fill_value=0)
@@ -181,7 +193,7 @@ def main():
         for label, q in (("a szabály", r), ("kontroll: fundamentális rang", rc), ("kontroll: hasonló volatilitású cég", chance)):
             main_table.append(f"| {name} | {label} | {q['signals']} | {dec(q['average'])} | {pct(q['ideal'])} | {q['empty']} | {q['gap']} | {pct(q['hit'])} | {pct(q['expected_net'], '+')} | {q['severe']} | {pct(q['drawdown'])} |")
         for label, q in (("fundamentális rang", rc), ("hasonló volatilitású cég", chance)):
-            v = compare(q, r, held_out=True, same_universe=True)
+            v = compare(q, r, held_out=False, same_universe=True)  # the period was already used by other studies
             gate.append(f"| {name} | {label} | {pp(r['hit'] - q['hit'])} ({pp(v['hit_delta_ci95'][0])} – {pp(v['hit_delta_ci95'][1])}) | {pp(r['expected_net'] - q['expected_net'])} | {'igen' if v['improved'] else 'nem'} |")
         z = t.assign(mh=m["hit"], mn=m["net"], hit=t["raw"] == "target")[k]
         row = lambda label, q: f"| {name} | {label} | {len(q)} | {pct(q['hit'].mean())} | {pct(q['mh'].mean())} | {pct(q['net'].mean(), '+')} | {pct(q['mn'].mean(), '+')} |"
@@ -197,8 +209,10 @@ def main():
         last = t.iloc[-1]
         s = signals(last["day"], by_day[last["day"]], rule_for(last["day"])).set_index("ticker").loc[last["ticker"]]
         example.append(f"| {last['day']:%Y-%m-%d} | {last['ticker']} | {dec(s['score'])} | {s['reason']} |")
+    gaps = [f"{k:%Y-%m-%d}" for k in test[~covered[test].to_numpy()]]
+    idle = test.difference(pd.DatetimeIndex(d["day"].unique()))
     L = ["# Két új long belépési szabály (#78)", "", "Készíti: `python research/long_entries.py --build`, majd `python research/long_entries.py`. Szabályok: `strategy/long_entries.py`.", "",
-         f"Tesztidőszak: {test[0]:%Y-%m-%d} – {test[-1]:%Y-%m-%d}. Mindkét szabály ugyanabból a körből választ: legalább 2 milliárd dolláros cégérték, a fundamentális rang felső 30%-a, legalább 5M USD napi forgalom, nem SPAC. "
+         f"Tesztidőszak: {test[0]:%Y-%m-%d} – {test[-1]:%Y-%m-%d}, {len(test)} tőzsdenap. Hiányos árfolyamú nap: {', '.join(gaps) or 'nincs'}. Jogosult cég nélküli nap: {len(idle)}. Mindkét szabály ugyanabból a körből választ: legalább 2 milliárd dolláros cégérték, a fundamentális rang felső 30%-a, legalább 5M USD napi forgalom, nem SPAC. "
          "Vétel a következő nyitón, kilépés bruttó +10%-nál vagy 6 naptári hónap után, stop nélkül. Díj 0,45%, legalább 7 USD oldalanként, 2000 USD ügyletenként. Hetente legfeljebb három jelzés, már tartott papír nem kap újat.", "",
          "A paramétert minden évre az addig lezárult ügyletek választják: a heti 2–3 jelzést adó változatok közül a legjobb találati arányú.", "",
          "**Következtetés** (kézzel írt, a 2026-12-25-i futás alapján)",
@@ -210,7 +224,7 @@ def main():
          "5. **Egyik szabályt sem javaslom bevezetni.** A heti 2–3 jelzés teljesíthető, de a jobb találati arány nem.",
          "",
          "## Eredmény", "", *main_table, "", "A „hasonló volatilitású cég” kontroll az aznapi jogosultak közül a tíz legközelebbi volatilitású cég átlaga, vagyis egy véletlen választás várható eredménye. A visszaesés 100 helyes, mindig teljesen feltöltött számlára vonatkozik, ezért csak egymás közt hasonlítható.", "",
-         "## Javulás a #77 feltételei szerint", "", "| Szabály | Kontroll | Találati különbség (százalékpont, 95%) | Nettó különbség (százalékpont) | Javulás |", "|---|---|---|---|---|", *gate, "",
+         "## Javulás a #77 feltételei szerint", "", "Az időszakot más vizsgálatok is használták, ezért a mérés kedvező eredménynél sem állíthatna igazolt javulást (`held_out=False`).", "", "| Szabály | Kontroll | Találati különbség (százalékpont, 95%) | Nettó különbség (százalékpont) | Javulás |", "|---|---|---|---|---|", *gate, "",
          "## Évenként", "", "| Szabály | Év és választott változat | Ügylet | Célárat elérte | Véletlen kontroll | Nettó átlag | Véletlen kontroll |", "|" + "---|" * 7, *yearly, "",
          "## Piaci időszakonként", "", "| Szabály | Időszak | Ügylet | Célárat elérte | Véletlen kontroll | Nettó átlag | Véletlen kontroll |", "|" + "---|" * 7, *regime, "",
          "## Egyszerre egy cég", "", "A nap első jelzése, amikor szabad a pénz.", "", "| Szabály | Ügylet | Célárat nem érte el | Nettó átlag | Legrosszabb |", "|---|---|---|---|---|", *single, "",

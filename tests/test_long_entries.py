@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from research.long_entries import CFG, choose, matched, outcomes, pick_rule
+from research.long_entries import CFG, choose, matched, outcomes, pick_rule, report, sessions
 from strategy.execution import evaluate_trade
 from strategy.long_entries import Breakout, Pullback, features, score, signals
 
@@ -74,6 +74,24 @@ class LongEntries(unittest.TestCase):
         t, _ = choose(d, days, lambda day: Pullback(.05, .4))
         self.assertEqual(list(zip(t["day"], t["ticker"])), [(days[0], "A"), (days[0], "B")])
         self.assertEqual(matched(d, dict(tuple(d.groupby("day"))), t)["hit"].tolist(), [0., 1.])
+
+    def test_a_week_without_an_eligible_company_stays_in_the_calendar(self):
+        days = pd.bdate_range("2020-01-06", periods=20)
+        x = pd.DataFrame({"Open": 100., "High": 101., "Low": 99., "Close": 100.}, days)
+        x.loc[days[10], "High"] = 111.
+        P = pd.concat({(k, t): x[k] for k in x for t in "ABC"}, axis=1)
+        macro = pd.DataFrame({"^GSPC": 1.}, days.append(pd.DatetimeIndex(["2020-02-03"]))).drop(days[7])  # one exchange holiday
+        close = P["Close"].copy()
+        close.loc[days[[3, 19]], ["A", "B"]] = np.nan  # a hole inside and a partly downloaded last day
+        covered = sessions(close, macro)
+        self.assertEqual(covered.index.tolist(), days.delete([7, 19]).tolist())
+        self.assertEqual(covered.index[~covered].tolist(), [days[3]])
+        covered[:] = True
+        # the only signal is on the last day of week 1; nobody is eligible afterwards, the next open is still day 5
+        t = pd.DataFrame([dict(day=days[4], ticker="A", known=True, raw="target", gross=.1, net=.09)])
+        r, book = report(t, covered, P, covered.index.union(pd.bdate_range("2020-02-03", periods=200)))
+        self.assertEqual((r["counts"], r["empty"], len(r["calendar"])), ([1, 0, 0, 0], 3, 18))
+        self.assertEqual(book["orders"]["day"].tolist(), [days[5], days[10]])
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 Készíti: `python research/long_entries.py --build`, majd `python research/long_entries.py`. Szabályok: `strategy/long_entries.py`.
 
-Tesztidőszak: 2016-01-04 – 2026-06-11. Mindkét szabály ugyanabból a körből választ: legalább 2 milliárd dolláros cégérték, a fundamentális rang felső 30%-a, legalább 5M USD napi forgalom, nem SPAC. Vétel a következő nyitón, kilépés bruttó +10%-nál vagy 6 naptári hónap után, stop nélkül. Díj 0,45%, legalább 7 USD oldalanként, 2000 USD ügyletenként. Hetente legfeljebb három jelzés, már tartott papír nem kap újat.
+Tesztidőszak: 2016-01-04 – 2026-06-11, 2625 tőzsdenap. Hiányos árfolyamú nap: nincs. Jogosult cég nélküli nap: 0. Mindkét szabály ugyanabból a körből választ: legalább 2 milliárd dolláros cégérték, a fundamentális rang felső 30%-a, legalább 5M USD napi forgalom, nem SPAC. Vétel a következő nyitón, kilépés bruttó +10%-nál vagy 6 naptári hónap után, stop nélkül. Díj 0,45%, legalább 7 USD oldalanként, 2000 USD ügyletenként. Hetente legfeljebb három jelzés, már tartott papír nem kap újat.
 
 A paramétert minden évre az addig lezárult ügyletek választják: a heti 2–3 jelzést adó változatok közül a legjobb találati arányú.
 
@@ -28,6 +28,8 @@ A paramétert minden évre az addig lezárult ügyletek választják: a heti 2�
 A „hasonló volatilitású cég” kontroll az aznapi jogosultak közül a tíz legközelebbi volatilitású cég átlaga, vagyis egy véletlen választás várható eredménye. A visszaesés 100 helyes, mindig teljesen feltöltött számlára vonatkozik, ezért csak egymás közt hasonlítható.
 
 ## Javulás a #77 feltételei szerint
+
+Az időszakot más vizsgálatok is használták, ezért a mérés kedvező eredménynél sem állíthatna igazolt javulást (`held_out=False`).
 
 | Szabály | Kontroll | Találati különbség (százalékpont, 95%) | Nettó különbség (százalékpont) | Javulás |
 |---|---|---|---|---|
