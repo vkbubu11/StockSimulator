@@ -41,7 +41,7 @@ class ReplayUnits(unittest.TestCase):
         st = MagicMock()
         st.session_state = {}
         raw = {f: pd.DataFrame({"AAA": self.bars[f]}) for f in self.bars}
-        offer(st, raw, DAYS[0], ["AAA"], CFG, .1, 4, 2000, 1, pd.offsets.BDay(), factors=self.factors)
+        offer(st, raw, DAYS[0], ["AAA"], CFG, .1, 4, 2000, pd.offsets.BDay(), factors=self.factors)
         saved = json.loads(next(iter(st.session_state["portfolio_runs"].values())))
         self.assertAlmostEqual(saved["days"][1]["events"][0][3], 52.125)
         st.error.assert_not_called()

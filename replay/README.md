@@ -1,6 +1,8 @@
 # Szimuláció és long döntéstámogatás
 
-A StockSimulator.html Szimuláció lapján vagy a Streamlit felső menüjében (telefonon a » gomb mögött) válassz stratégiát és időszakot. A lejátszás történeti, a mentett napi zárások között halad. Az 1× sebesség másodpercenként egy tőzsdenap. A 2×, 5× és 10× a léptetési gyakoriságot módosítja. A csúszka, az egynapos léptetés és az Elejére gomb szünetelteti a lejátszást. Menet közben a legutóbbi 25 kötés, megállításkor a teljes időszaki lista látható.
+A program Szimuláció menüje egyszerre egyetlen nyitott pozíciót tart. A teljes pénz egy cégben van nettó +10%-ig vagy legfeljebb 6 hónapig, új vétel csak az eladás után, a következő jelnél jön. Az Új visszateszt portfóliópróbája is csak a lista első cégét veszi meg.
+
+A különálló StockSimulator.html Szimuláció lapja a korábbi, egyszerre több pozíciót tartó stratégiákat játssza le. Válassz stratégiát és időszakot. A lejátszás történeti, a mentett napi zárások között halad. Az 1× sebesség másodpercenként egy tőzsdenap. A 2×, 5× és 10× a léptetési gyakoriságot módosítja. A csúszka, az egynapos léptetés és az Elejére gomb szünetelteti a lejátszást. Menet közben a legutóbbi 25 kötés, megállításkor a teljes időszaki lista látható.
 
 Az időszak egy meglévő szimuláció részlete. Az áthozott pozíciók is részei a számlának. A zárónap nem kényszerít eladást. A hozam alapja a kezdés előtti záró számlaérték vagy az eredeti induló tőke. A nyitott sorokban a bruttó változás a vételi ártól az adott záróárig értendő. A számlagörbe 0,1% díjat tartalmaz oldalanként. A napló az aznapi vételeket és eladásokat is tartalmazza. A jelzési időszak után a már nyitott ügyletek még kifuthatnak. A teljes napló a böngészőben van, így ez a nézet nem használható vaktesztként.
 
