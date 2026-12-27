@@ -201,14 +201,15 @@ def test_scan_ticker():
     df = pd.DataFrame({"XYZ": walk(0.03), "SPY": walk(0.01), "^VIX": 20.0, "^VIX3M": 21.0, "^VIX6M": 22.0,
                        "^VIX1Y": 23.0, "^IRX": 4.0}, index=idx)
     W = {"macro": {}, "vrp": {}, "erp": 0.045, "weights": {}, "intraday": {"overnight": 0.35, "bridge": 0.65}}
-    rows = scan_ticker(("XYZ", df, W))
+    rows, reason, _ = scan_ticker(("XYZ", df, W))
+    assert reason is None
     assert [r[3] for r in rows] == [21, 63, 126]
     for r in rows:
         probs = np.array(r[4:])
         assert len(probs) == len(GRID) and np.all(np.diff(probs) <= 1e-12)  # a bigger gain is never more likely
     assert rows[0][4 + 9] < rows[2][4 + 9]  # +10% is likelier over 6 months than over 1 month
-    assert scan_ticker(("XYZ", df.iloc[:100], W)) is None  # too little history
-    hi = scan_ticker(("XYZ", df, W, [(21, 0.9), (126, 0.9)]))  # a high TimesFM volatility curve widens the spread
+    assert scan_ticker(("XYZ", df.iloc[:100], W))[:2] == (None, "short")  # too little history
+    hi, *_ = scan_ticker(("XYZ", df, W, [(21, 0.9), (126, 0.9)]))  # a high TimesFM volatility curve widens the spread
     assert hi[0][4 + 29] > rows[0][4 + 29]  # +30% in a month
     from sim import tfm_curve, tfm_curves
     assert tfm_curves(None, ["XYZ"], {"backtest": {"use_tfm": False}}) == {}  # not chosen -> GARCH, no model load
