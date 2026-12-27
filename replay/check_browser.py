@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-url = (Path(__file__).resolve().parents[1] / 'StockSimulator.html').as_uri()
+html = (Path(__file__).resolve().parents[1] / 'StockSimulator.html')
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
     for width in (390, 1440):
@@ -11,7 +11,10 @@ with sync_playwright() as pw:
         page.set_default_timeout(6000)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(url)
+        if os.getenv('REPLAY_INLINE'):
+            page.set_content(html.read_text(encoding='utf-8'))
+        else:
+            page.goto(html.as_uri())
         page.click("text=Szimuláció")
         for period in ('early','main'):
             page.select_option('#period',period)
@@ -27,6 +30,13 @@ with sync_playwright() as pw:
                   }
                   return true
                 }""")
+        page.select_option('#strategy','fixed30')
+        assert page.input_value('#until') == '2026-07-23'
+        page.select_option('#strategy','base')
+        assert page.input_value('#until') == '2026-12-09'
+        page.fill('#until','2020-05-01')
+        page.select_option('#strategy','adaptive30')
+        assert page.input_value('#until') == '2020-05-01'
         page.fill('#from','2016-01-09')
         page.fill('#until','2016-01-24')
         assert page.inner_text('#today')=='2016.01.11'

@@ -23,10 +23,20 @@ REASONS = {
 }
 
 
+def result_known(event, day):
+    """Use settlement session, never the original signal day as outcome date."""
+    recorded = event.get("recorded_day")
+    if recorded:
+        return pd.Timestamp(recorded).date() <= day.date()
+    # Legacy rows without an auditable recording time are not counted.
+    stamp = pd.Timestamp(event.get("recorded_at"))
+    return stamp.tzinfo is not None and stamp.tz_convert("America/New_York").date() <= day.date()
+
+
 def snapshot(events, day, session):
     current = [e for e in events if e.get("model_id") == FROZEN_ID and e.get("holdout") and e["day"] <= str(day.date())]
     decisions = {e["day"]: e for e in current if e["kind"] == "decision"}
-    results = {e["day"]: e for e in current if e["kind"] == "result"}
+    results = {e["day"]: e for e in current if e["kind"] == "result" and result_known(e, day)}
     buys = {k: e for k, e in decisions.items() if e["action"] == "buy"}
     settled = [results[k]["status"] for k in buys if k in results]
     n, hits = len(settled), settled.count("target")
@@ -39,6 +49,14 @@ def snapshot(events, day, session):
     if not event:
         return dict(view, message="Nincs friss döntés a lezárt kereskedési napra.")
     view.update(scan=event.get("scan_date") or "–", recorded=event.get("recorded_at", "–"))
+    if event.get("action") == "buy" and event.get("reason") == "first_ranked":
+        if event.get("scan_date") != key or not event.get("snapshot_id"):
+            return dict(view, message="A napi adatforrás nem igazolható. Nincs új vétel.")
+        view["explanation"] = (
+            f"A {key} napi lezárt szűrésben a VIX elérte a {FROZEN.min_vix:g} pontos küszöböt. "
+            "A feltételeket teljesítő részvények közül ez állt az első helyen "
+            "a fundamentális rangsorban. Holtversenynél a részvénykód döntött."
+        )
     reason = REASONS.get(event.get("reason"), "Nincs értékelhető jelzés.")
     if event["kind"] == "attempt":
         return dict(view, message="Még nincs végleges döntés. " + reason)
@@ -70,6 +88,13 @@ def show(st, session, path=LOG):
             st.info(v["message"])
         if "ticker" in v:
             st.subheader(f"Szimulált pozíció · {v['ticker']}")
+            if "explanation" in v:
+                st.write(v["explanation"])
+                st.caption("A próbajelzés csak a következő tőzsdenap nyitására vonatkozik. "
+                           "A tényleges nyitóár még nem ismert. Ez a nézet nem küld megbízást.")
+            st.caption(f"Szimulált összeg {FROZEN.amount:g} USD · vételi és eladási díj "
+                       f"egyenként {FROZEN.fee_rate:.2%}, legalább {FROZEN.minimum_fee:g} USD. "
+                       "A célár elérése bizonytalan, veszteség is lehetséges.")
             a, b, c = st.columns(3)
             a.metric("Tervezett nyitás", str(v["entry"]))
             if v["target"] is not None:
@@ -90,3 +115,4 @@ def show(st, session, path=LOG):
     st.write("Egyszerre egy pozícióval 14 ügyletből 12 érte el a nettó +10%-ot hat hónapon belül (85,7%). Az egyoldali 95%-os alsó határ 61,5%.")
     st.write("A 2 646 egymással átfedő jelölt 13,8%-ánál legalább 20%-os esés következett be a célár vagy a lejárat előtt.")
     st.caption("Forrás: reports/validation.md · A múltbeli gyakoriság nem egyedi előrejelzés.")
+

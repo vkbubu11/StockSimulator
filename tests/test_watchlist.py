@@ -13,6 +13,18 @@ from strategy.selection import select_snapshot
 
 class WatchlistTests(unittest.TestCase):
     def setUp(self):
+        import json
+        from entry_study import GAINS, STOPS
+        # The watchlist only needs the grid, not a local research run.
+        metrics = dict(strat_q=[.10, -.10], hit=.5, hit_2023=.5, result=0.,
+                       miss_loss=-.1, days_median=3, days_mean=4, worst_month=.5, n=2)
+        grid = {f"0.8|1000000|{g}|{t}": dict(signal=metrics, no_signal=metrics)
+                for g in GAINS for t in STOPS}
+        study = patch("entry_study.STUDY_FILE")
+        fixture = study.start()
+        self.addCleanup(study.stop)
+        fixture.exists.return_value = True
+        fixture.read_text.return_value = json.dumps(dict(grid=grid, stocks=2, period="fixture"))
         self.st = st = MagicMock()
         st.tabs.return_value = [MagicMock() for _ in range(3)]
         st.radio.side_effect = lambda name, opts, **kw: opts[kw.get("index", 0)]
@@ -84,3 +96,4 @@ class WatchlistTests(unittest.TestCase):
             path.exists.assert_not_called()
         self.st.empty.return_value.success.assert_not_called()
         self.env["rescue_help"].assert_not_called()
+

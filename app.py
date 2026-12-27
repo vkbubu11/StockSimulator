@@ -36,7 +36,14 @@ if not detail:
         html = html.replace("</style>", "header{background:none;color:#142340;border-bottom:1px solid #e3e9f2}.bar{padding:0;min-height:52px}main{padding:18px 0 24px}.logo{display:none}"
                             "header button{color:#60708a}header button:hover,nav .on{color:#142340;border-color:#365be9}</style>", 1)
         if mode == "Szimuláció":
-            html = html.replace("\nshow(0)\n", "\nshow(3)\n")
+            runs = st.session_state.get("portfolio_runs", {})
+            label = st.selectbox("Lejátszás forrása", ["Korábbi stratégiák", *reversed(runs)])
+            if label in runs:
+                from replay.session import page
+                html = page(runs[label])
+                st.download_button("Futás mentése JSON-ként", runs[label], "portfolio.json", "application/json")
+            else:
+                html = html.replace("\nshow(0)\n", "\nshow(3)\n")
         if hasattr(st, "iframe"):
             st.iframe(html, height="content")
         else:
@@ -669,6 +676,9 @@ def backtest_page():
     if t.empty:
         st.info("Ezen a napon egy papír sem felelt meg a feltételeknek.")
         return
+    if sig and pd.notna(vix.get(d)) and vix[d] >= cfg.min_vix:
+        from replay.session import offer
+        offer(st, raw, d, t.index, cfg, gain, T, amount, top, TRADING_DAY, factors=fac)
     rows, trades = [], {}
     for tk, x in t.iterrows():
         r = trade(*(raw[f][tk].astype(float) for f in ("Open", "High", "Low", "Close")), d, gain, T, disc, vix=vix if rescue else None)
@@ -1070,4 +1080,5 @@ elemzői besorolás- és célármódosítások 2012 óta, EPS-meglepetések 2002
 CC BY 4.0), Fed és BLS makronaptár, Damodaran (NYU Stern) implikált kockázati prémium, Wikipedia S&P 500-lista, nasdaqtrader.com NASDAQ-lista.
 Ismert torzítás: a visszamérési minta a ma is jegyzett NASDAQ-részvényekből áll; a közben csődbe ment vagy
 kivezetett cégek hiányoznak (túlélési torzítás), ezért a valóságban a célárak elérése valamivel ritkább lehet.""")
+
 
