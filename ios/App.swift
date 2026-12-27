@@ -17,8 +17,7 @@ struct StockSimulatorApp: App {
                     if route.area == .calculator {
                         Calculator()
                     } else if route.area == .decision {
-                        ContentUnavailableView("Nincs friss adat", systemImage: "wifi.slash",
-                            description: Text("Nincs csatlakoztatott próbakereskedési forrás. Vételi jelzés nem adható."))
+                        DecisionView()
                     } else if let archive {
                         ArchiveView(route: $route, archive: archive)
                     } else {

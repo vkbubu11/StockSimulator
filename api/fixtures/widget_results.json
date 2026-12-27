@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "view": "widget",
+  "kind": "history",
+  "state": "archived",
+  "strategy_id": "adaptive30",
+  "source": "StockSimulator.html",
+  "updated": "2026-12-02T00:00:00Z",
+  "valid_until": null,
+  "message": null,
+  "warning": null,
+  "data": {
+    "day": "2026-12-02",
+    "equity": 1.1,
+    "count": 1
+  },
+  "area": "results"
+}
