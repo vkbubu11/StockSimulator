@@ -39,3 +39,13 @@ def walk_forward(days, deadlines, first_year, calibration_years=2):
         test = (d.year == year) & (end < HOLDOUT_START)
         if test.any():
             yield year, (d < cal_start) & (end < cal_start), (d >= cal_start) & (d < test_start) & (end < test_start), test
+
+
+def non_overlapping(cases):
+    """Mask of the cases left when a company is not bought again before its previous trade is over, so no two outcomes of one
+    company share a session. Needs day, ticker and exit_day; the order of the rows does not matter."""
+    keep, free = pd.Series(False, index=cases.index), {}
+    for i, day, ticker, end in cases[["day", "ticker", "exit_day"]].sort_values(["day", "ticker"]).itertuples(name=None):
+        if ticker not in free or day >= free[ticker]:  # bought at the next open, as in one_at_a_time()
+            keep[i], free[ticker] = True, end
+    return keep
