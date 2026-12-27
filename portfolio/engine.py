@@ -93,7 +93,7 @@ def simulate(signals, prices, calendar, market_end, initial_cash, cfg=StrategyCo
                 fees += buy_fee
                 shares = cfg.amount / trade["entry_price"]
                 positions[tk] = (shares, trade, trade["entry_price"])
-                orders.append((day, tk, "buy", -cost, buy_fee))
+                orders.append((day, tk, "buy", -cost, buy_fee, shares, trade["entry_price"]))
         opening_capital = len(positions) * cfg.amount
         value = 0.
         stale = []
@@ -106,7 +106,7 @@ def simulate(signals, prices, calendar, market_end, initial_cash, cfg=StrategyCo
                 if cash < 0:
                     raise ValueError("Insufficient cash for exit fee")
                 fees += sell_fee
-                orders.append((day, tk, trade["raw"], proceeds - sell_fee, sell_fee))
+                orders.append((day, tk, trade["raw"], proceeds - sell_fee, sell_fee, shares, trade["exit_price"]))
                 del positions[tk]
                 continue
             close = bars[tk].at[day, "Close"]
@@ -118,13 +118,14 @@ def simulate(signals, prices, calendar, market_end, initial_cash, cfg=StrategyCo
             value += shares * last
         equity = cash + value
         peak = max(peak, equity)
-        history.append(dict(day=day, cash=cash, invested=len(positions) * cfg.amount,
+        history.append(dict(holdings={k:(q,last) for k,(q,_,last) in positions.items()}, day=day, cash=cash, invested=len(positions) * cfg.amount,
                             opening_capital=opening_capital, market_value=value, fees=fees,
                             equity=equity, exposure=value / equity if equity else 0.,
                             drawdown=equity / peak - 1, stale=tuple(stale)))
     daily = pd.DataFrame(history).set_index("day")
-    return dict(daily=daily, orders=pd.DataFrame(orders, columns=["day", "ticker", "action", "flow", "fee"]),
+    return dict(daily=daily, orders=pd.DataFrame(orders, columns=["day", "ticker", "action", "flow", "fee", "shares", "price"]),
                 rejected=pd.DataFrame(rejected, columns=["day", "ticker", "reason"]),
                 total_return=equity / initial_cash - 1, max_drawdown=-daily.drawdown.min(),
                 mean_exposure=daily.exposure.mean(), total_fees=daily.fees.sum(),
                 stale_days=int(daily.stale.map(bool).sum()), open_positions=tuple(positions))
+
