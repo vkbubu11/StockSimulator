@@ -98,9 +98,12 @@ class Views(Case):
         source = self.source(scan=PARTIAL)
         for v in (views.decision(source), views.portfolio(source), views.candidates(source), views.widget(source, "decision")):
             self.assertEqual((v["state"], v["warning"]), ("partial", PARTIAL_WARNING), v["view"])
-        for scan in (None, SCAN | dict(created="2027-01-04T23:00:00+00:00")):  # the skipped day stays, its source is not proven
-            v = views.decision(self.source([SKIP], scan))
-            self.assertEqual((v["state"], v["data"]["action"], v["data"]["coverage"], v["warning"]), ("partial", "none", "unknown", views.WARNINGS["unknown"]))
+        for wrong in (None, dict(created="2027-01-04T23:00:00+00:00"), dict(lag=0), dict(date="2027-01-03"), dict(date="bad"), dict(closed_session=False)):
+            source = self.source([SKIP], wrong and SCAN | wrong)  # the skipped day stays, its source is not proven
+            v, w = views.decision(source), views.widget(source, "decision")
+            self.assertEqual(v["data"]["coverage"], "unknown", wrong)
+            for x in (v, w):
+                self.assertEqual((x["state"], x["data"]["action"], x["warning"]), ("partial", "none", views.WARNINGS["unknown"]), wrong)
         for wrong in (dict(date="bad"), dict(date=None), dict(date="2027-01-06"), dict(date="2027-01-03"), dict(lag=0), dict(closed_session=False), dict(created="bad"),
                       dict(created=None), dict(table=None), dict(table=pd.concat([TABLE, TABLE]))):
             v = views.candidates(self.source(scan=SCAN | wrong))
