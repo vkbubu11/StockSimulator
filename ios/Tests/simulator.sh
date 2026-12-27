@@ -1,26 +1,38 @@
 #!/bin/bash
-# Run only on a disposable, freshly booted iPhone simulator with the app installed.
+# Disposable iPhone simulator, app installed with STOCK_ROUTE_TEST defined.
 set -euo pipefail
 device=${1:?Pass the simulator UDID}
 bundle=org.stocksimulator.phone
-app_pid() {
-  xcrun simctl spawn "$device" launchctl list | awk -v app="UIKitApplication:$bundle[" 'index($3,app)==1 && $1+0>0 {print $1}'
-}
+data=$(xcrun simctl get_app_container "$device" "$bundle" data)
+report="$data/tmp/stock-route.txt"
+cold=""
 open_screen() {
-  xcrun simctl openurl "$device" "stocksimulator://$1"
-  sleep 4
-  pid=$(app_pid)
-  if [[ -z "$pid" ]]; then
-    echo "No live app after opening $1" >&2
-    exit 1
-  fi
-  echo "Opened $1 (pid $pid)"
+  local url=$1 expected=$2 pid area strategy symbol
+  rm -f "$report"
+  echo "Opening $url"
+  xcrun simctl openurl "$device" "stocksimulator://$url"
+  for ((n=0; n<90; n++)); do
+    if [[ -s "$report" ]]; then
+      read -r pid area strategy symbol <<< "$(cat "$report")"
+      echo "Received $area $strategy $symbol (pid $pid)"
+      [[ "$pid" =~ ^[0-9]+$ && "$area $strategy${symbol:+ $symbol}" == "$expected" ]]
+      if [[ -z "$cold" ]]; then cold=$pid; fi
+      [[ "$pid" == "$cold" ]]
+      return
+    fi
+    sleep 1
+  done
+  echo "Missing route acknowledgement for $url" >&2
+  xcrun simctl spawn "$device" launchctl list | grep -i stocksimulator || true
+  exit 1
 }
-# The first URL must launch the app. Later URLs must reuse the live process.
-test -z "$(app_pid)"
-open_screen 'simulation?strategy=base'
-cold=$pid
-for screen in 'search?symbol=MDGL' 'targets?symbol=BRK.B' calculator backtest decision unknown results; do
-  open_screen "$screen"
-  test "$pid" = "$cold"
+xcrun simctl terminate "$device" "$bundle" >/dev/null 2>&1 || true
+open_screen 'simulation?strategy=base' 'simulation base'
+open_screen 'search?symbol=MDGL' 'search adaptive30 MDGL'
+open_screen 'targets?symbol=BRK.B' 'targets adaptive30 BRK.B'
+for area in calculator backtest decision; do
+  open_screen "$area" "$area adaptive30"
 done
+open_screen unknown 'results adaptive30'
+open_screen 'results?strategy=fixed30' 'results fixed30'
+rm -f "$report"

@@ -27,7 +27,15 @@ struct StockSimulatorApp: App {
                 .navigationTitle(route.area.title)
                 .navigationBarTitleDisplayMode(.inline)
             }
-            .onOpenURL { route = Route.parse($0) }
+            .onOpenURL { url in
+                route = Route.parse(url)
+                #if STOCK_ROUTE_TEST && targetEnvironment(simulator)
+                // Report only parsed, allowlisted values to the disposable simulator test.
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("stock-route.txt")
+                let line = "\(ProcessInfo.processInfo.processIdentifier) \(route.area.rawValue) \(route.strategy.rawValue) \(route.symbol)"
+                try? line.write(to: file, atomically: true, encoding: .utf8)
+                #endif
+            }
         }
     }
 }

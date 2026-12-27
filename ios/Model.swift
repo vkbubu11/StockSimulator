@@ -1,6 +1,6 @@
 import Foundation
 
-enum Area: String, CaseIterable {
+enum Area: String, CaseIterable, Sendable {
     case results, simulation, calculator, search, targets, backtest, decision
     var title: String {
         switch self {
@@ -15,7 +15,7 @@ enum Area: String, CaseIterable {
     }
 }
 
-enum Strategy: String, CaseIterable {
+enum Strategy: String, CaseIterable, Sendable {
     case adaptive30, base, adaptive, fixed30
     var name: String {
         switch self {
