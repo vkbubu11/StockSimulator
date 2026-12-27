@@ -61,14 +61,12 @@ def outcomes(x, cal, full):
     return pd.DataFrame({"raw": raw, "gross": gross, "exit_day": full[leave], "deadline": full[last]}, cal)
 
 
-def build():
-    P, macro, panel = pd.read_parquet(D / "prices_all.parquet"), pd.read_parquet(D / "macro.parquet"), pd.read_parquet(D / "fund_panel.parquet")
+def eligible_cases(P, macro, panel, names):
+    """(every eligible company of every session with its outcome, covered sessions) from raw prices, monthly fundamentals and the listing."""
     P = P.loc[P.index < HOLDOUT_START]
     covered = sessions(P["Close"], macro)
-    covered.to_frame().to_parquet(D / "entry_sessions.parquet")
     cal = covered.index
     full = cal.union(pd.bdate_range(cal[-1] + pd.Timedelta(days=1), periods=200))
-    names = pd.read_csv(D / "nasdaq.csv", keep_default_na=False)
     spac, parts = set(names.loc[names["Name"].str.contains("Acquisition|Merger Corp", case=False), "Symbol"]), []
     for ticker, g in panel.groupby("ticker"):
         if ticker in spac or ticker not in P["Close"]:
@@ -90,8 +88,14 @@ def build():
     d["net"] = [net_return(v, CFG) if np.isfinite(v) else np.nan for v in d["gross"]]
     d["vix"], sp = d["day"].map(macro["^VIX"].ffill()), macro["^GSPC"].ffill()
     d["uptrend"] = d["day"].map(sp > sp.rolling(200).mean())
-    d[["day", "ticker", "close", "sma50", "sma200", "depth", "volume_ratio", "vol63", *(f"high{n}" for n in LOOKBACKS), "mc", "rank", "raw", "gross", "net",
-       "exit_day", "deadline", "known", "vix", "uptrend"]].to_parquet(D / "entry_cases.parquet")
+    return d[["day", "ticker", "close", "sma50", "sma200", "depth", "volume_ratio", "vol63", *(f"high{n}" for n in LOOKBACKS), "mc", "rank", "raw", "gross", "net",
+              "exit_day", "deadline", "known", "vix", "uptrend"]], covered
+
+
+def build():
+    d, covered = eligible_cases(*(pd.read_parquet(D / f"{k}.parquet") for k in ("prices_all", "macro", "fund_panel")), pd.read_csv(D / "nasdaq.csv", keep_default_na=False))
+    covered.to_frame().to_parquet(D / "entry_sessions.parquet")
+    d.to_parquet(D / "entry_cases.parquet")
     print(len(d), d["ticker"].nunique(), d["day"].min(), d["day"].max(), d["raw"].value_counts().to_dict())
 
 
@@ -161,6 +165,23 @@ def report(t, covered, P, full):
     return measure(rows, {k: bool(v) for k, v in covered.items()}, book["daily"]["equity"]), book
 
 
+def evaluate(d, by_day, t, rule_for, covered, P, full):
+    """The purchases t beside their two controls: as many by fundamental rank, and a random company of similar volatility.
+    Returns (measured rule, measured rank control, expected random control, that control per purchase)."""
+    control = d.loc[same_count_by_rank(by_day, t, rule_for)]
+    m, (r, book), (rc, _) = matched(d, by_day, t), report(t, covered, P, full), report(control, covered, P, full)
+    assert book["orders"]["action"].eq("target").sum() == (t["raw"] == "target").sum()  # the outcomes at once agree with the engine
+    k, week = t["known"].to_numpy(), t["day"].dt.to_period("W-SUN").astype(str)
+    g = pd.DataFrame({"hit": m["hit"], "n": 1.})[k].groupby(week[k]).sum().reindex(r["weeks"], fill_value=0)
+    chance = r | dict(outcomes=g.to_numpy().tolist(), hit=float(m.loc[k, "hit"].mean()), expected_net=float(m.loc[k, "net"].mean()), severe=round(m.loc[k, "severe"].sum()), drawdown=None)
+    return r, rc, chance, m
+
+
+def one_company(t):
+    """The trades of a person holding one company at a time: the best scored signal of the day (t is in that order) when the money is free. Unknown is a failure."""
+    return one_at_a_time(t.assign(rank=-np.arange(len(t), dtype=float), failed=t["raw"] != "target"))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     d = pd.read_parquet(D / "entry_cases.parquet")
@@ -184,22 +205,17 @@ def main():
         chosen = {y: pick_rule(runs, cal, pd.Timestamp(y, 1, 1)) for y in sorted(set(test.year))}
         rule_for = lambda day, c=chosen: c[day.year]
         t, selector = choose(d, test, rule_for)
-        control = d.loc[same_count_by_rank(by_day, t, rule_for)]
-        m, (r, book), (rc, _) = matched(d, by_day, t), report(t, covered[test], P, full), report(control, covered[test], P, full)
-        assert book["orders"]["action"].eq("target").sum() == (t["raw"] == "target").sum()  # the outcomes at once agree with the engine
-        k, week = t["known"].to_numpy(), t["day"].dt.to_period("W-SUN").astype(str)
-        g = pd.DataFrame({"hit": m["hit"], "n": 1.})[k].groupby(week[k]).sum().reindex(r["weeks"], fill_value=0)
-        chance = r | dict(outcomes=g.to_numpy().tolist(), hit=float(m.loc[k, "hit"].mean()), expected_net=float(m.loc[k, "net"].mean()), severe=round(m.loc[k, "severe"].sum()), drawdown=None)
+        r, rc, chance, m = evaluate(d, by_day, t, rule_for, covered[test], P, full)
         for label, q in (("a szabály", r), ("kontroll: fundamentális rang", rc), ("kontroll: hasonló volatilitású cég", chance)):
             main_table.append(f"| {name} | {label} | {q['signals']} | {dec(q['average'])} | {pct(q['ideal'])} | {q['empty']} | {q['gap']} | {pct(q['hit'])} | {pct(q['expected_net'], '+')} | {q['severe']} | {pct(q['drawdown'])} |")
         for label, q in (("fundamentális rang", rc), ("hasonló volatilitású cég", chance)):
             v = compare(q, r, held_out=False, same_universe=True)  # the period was already used by other studies
             gate.append(f"| {name} | {label} | {pp(r['hit'] - q['hit'])} ({pp(v['hit_delta_ci95'][0])} – {pp(v['hit_delta_ci95'][1])}) | {pp(r['expected_net'] - q['expected_net'])} | {'igen' if v['improved'] else 'nem'} |")
-        z = t.assign(mh=m["hit"], mn=m["net"], hit=t["raw"] == "target")[k]
+        z = t.assign(mh=m["hit"], mn=m["net"], hit=t["raw"] == "target")[t["known"]]
         row = lambda label, q: f"| {name} | {label} | {len(q)} | {pct(q['hit'].mean())} | {pct(q['mh'].mean())} | {pct(q['net'].mean(), '+')} | {pct(q['mn'].mean(), '+')} |"
         yearly += [row(f"{y} · {text(chosen[y])}", q) for y, q in z.groupby(z["day"].dt.year)]
         regime += [row(label, z[mask]) for label, mask in (("VIX ≥ 24,5", z["vix"] >= 24.5), ("VIX < 24,5", z["vix"] < 24.5), ("S&P 500 a 200 napos átlag fölött", z["uptrend"]), ("S&P 500 a 200 napos átlag alatt", ~z["uptrend"]))]
-        one = one_at_a_time(z.assign(rank=0., failed=~z["hit"]))
+        one = one_company(t)
         single.append(f"| {name} | {len(one)} | {int(one['failed'].sum())} | {pct(one['net'].mean(), '+')} | {pct(one['net'].min(), '+')} |")
         for rule, x in runs.items():
             x = x[x["day"].isin(test) & x["known"]]
@@ -220,14 +236,14 @@ def main():
          "1. **Egyik szabály sem javít.** A visszahúzódás 69,8%-ban, a kitörés 70,7%-ban érte el a célárat. Egy hasonló volatilitású cég véletlen választása ugyanazokon a napokon 71,7%-ot és 70,3%-ot adott.",
          "2. **A visszahúzódás a fundamentális rangnál rosszabb** (69,8% a 74,3% ellen, a különbség hibahatáron túli). A kitörésnél a különbség a hibahatáron belül van.",
          "3. **A magasabb találati arányt a volatilitás és az ijedt piac adja, nem a belépési minta.** A szűkebb változatok 80% fölötti aránya mellett a hasonló volatilitású kontroll is magas.",
-         "4. **Egy céget tartva túl sok a bukás:** 45 ügyletből 9, illetve 36-ból 12 nem érte el a célárat.",
+         "4. **Egy céget tartva túl sok a bukás:** 35 ügyletből 10, illetve 43-ból 11 nem érte el a célárat.",
          "5. **Egyik szabályt sem javaslom bevezetni.** A heti 2–3 jelzés teljesíthető, de a jobb találati arány nem.",
          "",
          "## Eredmény", "", *main_table, "", "A „hasonló volatilitású cég” kontroll az aznapi jogosultak közül a tíz legközelebbi volatilitású cég átlaga, vagyis egy véletlen választás várható eredménye. A visszaesés 100 helyes, mindig teljesen feltöltött számlára vonatkozik, ezért csak egymás közt hasonlítható.", "",
          "## Javulás a #77 feltételei szerint", "", "Az időszakot más vizsgálatok is használták, ezért a mérés kedvező eredménynél sem állíthatna igazolt javulást (`held_out=False`).", "", "| Szabály | Kontroll | Találati különbség (százalékpont, 95%) | Nettó különbség (százalékpont) | Javulás |", "|---|---|---|---|---|", *gate, "",
          "## Évenként", "", "| Szabály | Év és választott változat | Ügylet | Célárat elérte | Véletlen kontroll | Nettó átlag | Véletlen kontroll |", "|" + "---|" * 7, *yearly, "",
          "## Piaci időszakonként", "", "| Szabály | Időszak | Ügylet | Célárat elérte | Véletlen kontroll | Nettó átlag | Véletlen kontroll |", "|" + "---|" * 7, *regime, "",
-         "## Egyszerre egy cég", "", "A nap első jelzése, amikor szabad a pénz.", "", "| Szabály | Ügylet | Célárat nem érte el | Nettó átlag | Legrosszabb |", "|---|---|---|---|---|", *single, "",
+         "## Egyszerre egy cég", "", "A nap legmagasabb pontszámú jelzése, amikor szabad a pénz.", "", "| Szabály | Ügylet | Célárat nem érte el | Nettó átlag | Legrosszabb |", "|---|---|---|---|---|", *single, "",
          "## Minden kipróbált változat", "", "Utólagos táblázat ugyanarra a tesztidőszakra. Innen választani tilos, mert az már a teszt eredményét használná.", "",
          "| Szabály | Változat | Heti átlag | Célárat elérte | Véletlen kontroll | Különbség (százalékpont) | Nettó átlag | Véletlen kontroll |", "|" + "---|" * 8, *variants, "",
          "## Példa a jelzés formájára", "", "Lezárt múltbeli jelzések, nem ajánlás.", "", "| Nap | Részvény | Pontszám | Indoklás |", "|---|---|---|---|", *example, "",
