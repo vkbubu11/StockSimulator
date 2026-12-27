@@ -84,6 +84,17 @@ func page<T: Decodable>(_ name: String, _ view: String, _ type: T.Type) -> Resul
 }
 let picks = try page("candidates", "candidates", Candidates.self).get()
 assert(picks.data?.items.map(\.ticker) == ["AAA", "BBB"])
+let candidatesURL = URL(fileURLWithPath: "../api/fixtures/candidates.json")
+var envelope = try JSONSerialization.jsonObject(with: Data(contentsOf: candidatesURL)) as! [String: Any]
+var candidateData = envelope["data"] as! [String: Any]
+let days: [(Any, String)] = [(true, "Jelzésnap."), (false, "Ezen a napon a szabály nem vesz."), (NSNull(), "Nem igazolható")]
+for (value, label) in days {
+    candidateData["signal_day"] = value
+    envelope["data"] = candidateData
+    let response: Answer<Candidates> = try decodeReply(status: 200, body: JSONSerialization.data(withJSONObject: envelope), view: "candidates").get()
+    assert(response.data?.signalDescription.hasPrefix(label) == true)
+    assert(response.data?.items.map(\.ticker) == ["AAA", "BBB"])
+}
 let planned = try page("portfolio_partial", "portfolio", PaperPortfolio.self).get()
 assert(planned.warning != nil && planned.visiblePosition(at: evening)?.status == .planned)
 assert(planned.visiblePosition(at: opening) == nil)
@@ -113,3 +124,12 @@ assert(DecisionStamp.read(from: file) == nil)
 try DecisionStamp.store(nil, at: file)
 assert(!FileManager.default.fileExists(atPath: file.path))
 print("Candidates, paper positions, expiry and widget cache checks OK")
+
+var marked = short
+marked.notice = DecisionStamp.Notice(message: partial.warning!)
+assert(marked.warning(at: evening) == partial.warning)
+assert(marked.warning(at: opening) == partial.warning && marked.warning(at: end) == nil)
+marked.notice = DecisionStamp.Notice(message: "unexpected private field")
+let safeData = try JSONEncoder().encode(marked)
+assert(marked.notice == .unverified && !String(decoding: safeData, as: UTF8.self).contains("private"))
+print("Three signal_day states, original candidate order and widget warning checks OK")

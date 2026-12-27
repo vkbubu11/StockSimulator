@@ -100,10 +100,29 @@ struct History: Decodable {
 // No account identifiers, symbols, messages, credentials or trading actions cross the app boundary.
 struct DecisionStamp: Codable, Equatable {
     enum Status: String, Codable { case fresh, partial, stale, missing }
+    // Only local warning codes may be shared. Never persist free text from the server.
+    enum Notice: String, Codable {
+        case incomplete, unverified
+        init(message: String) {
+            self = message == Notice.incomplete.text ? .incomplete : .unverified
+        }
+        var text: String {
+            switch self {
+            case .incomplete: return "Hiányos lista; a rangsor nem teljes."
+            case .unverified: return "Az előszűrés lefedettsége nem igazolható."
+            }
+        }
+    }
     let status: Status
     let updated: Date?
     let until: Date
     let signedInUntil: Date
+    var notice: Notice? = nil
+
+    func warning(at date: Date) -> String? {
+        guard status(at: date) != .missing else { return nil }
+        return notice?.text ?? (status == .partial ? Notice.unverified.text : nil)
+    }
 
     func status(at date: Date) -> Status {
         if date >= signedInUntil { return .missing }

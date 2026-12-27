@@ -25,6 +25,16 @@ struct DecisionView: View {
                     ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .task(id: refreshID) { await refresh() }
+                .onChange(of: phase) { _, state in
+                    guard state == .active else { return }
+                    now = Date()
+                    endIfExpired()
+                    if self.connection != nil { refreshID = UUID() }
+                }
+                .onReceive(clock) {
+                    now = $0
+                    endIfExpired()
+                }
                 switch page {
                 case .decision:
                     if let answer = feed.answer { result(answer) }
@@ -42,13 +52,6 @@ struct DecisionView: View {
             } else {
                 signIn
             }
-        }
-        .onChange(of: phase) { _, state in
-            if state == .active { now = Date(); endIfExpired() }
-        }
-        .onReceive(clock) {
-            now = $0
-            endIfExpired()
         }
     }
 
@@ -117,6 +120,9 @@ struct DecisionView: View {
         Section("Előszűrés · " + (answer.data?.day ?? "nincs adat")) {
             details(answer)
             if let data = answer.data {
+                if answer.isCurrent(at: now) {
+                    Text(data.signalDescription).font(.subheadline.bold())
+                }
                 if data.items.isEmpty { Text("Egyetlen részvény sem felelt meg a szűrőknek.") }
                 ForEach(data.items, id: \.ticker) { item in
                     VStack(alignment: .leading) {

@@ -95,9 +95,17 @@ struct SummaryView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(entry.route.area.title).font(.headline).minimumScaleFactor(0.7)
             if entry.route.area == .decision {
-                Text("Próbakereskedés").font(.caption)
-                Text(entry.detail).font(.subheadline.bold())
-                    .foregroundStyle(entry.stamp?.status(at: entry.date) == .fresh ? Color.teal : Color.orange)
+                if let warning = entry.stamp?.warning(at: entry.date) {
+                    if entry.stamp?.status(at: entry.date) == .stale {
+                        Text("Elavult adat").font(.caption.bold())
+                    }
+                    Text(warning).font(.caption.bold()).foregroundStyle(.orange)
+                        .minimumScaleFactor(0.75).layoutPriority(1)
+                } else {
+                    Text("Próbakereskedés").font(.caption)
+                    Text(entry.detail).font(.subheadline.bold())
+                        .foregroundStyle(entry.stamp?.status(at: entry.date) == .fresh ? Color.teal : Color.orange)
+                }
                 if let stamp = entry.stamp, stamp.status(at: entry.date) != .missing, let updated = stamp.updated {
                     Text(updated.formatted(date: .numeric, time: .shortened)).font(.caption2).minimumScaleFactor(0.75)
                 } else {
