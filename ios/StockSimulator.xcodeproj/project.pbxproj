@@ -112,10 +112,13 @@
             buildPhases = (
                 A00000000000000000000007,
                 A00000000000000000000008,
-                A0000000000000000000000B
+                A0000000000000000000000B,
+                A00000000000000000000026
             );
             buildRules = ();
-            dependencies = ();
+            dependencies = (
+                A00000000000000000000024
+            );
             isa = PBXNativeTarget;
             name = StockSimulator;
             productName = StockSimulator;
@@ -124,7 +127,8 @@
         };
         A00000000000000000000010 = {
             children = (
-                A00000000000000000000002
+                A00000000000000000000002,
+                A00000000000000000000016
             );
             isa = PBXGroup;
             name = Products;
@@ -171,20 +175,174 @@
                 hu,
                 Base
             );
-            mainGroup = A00000000000000000000015;
+            mainGroup = A00000000000000000000027;
             productRefGroup = A00000000000000000000010;
             projectDirPath = "";
             projectRoot = "";
             targets = (
-                A0000000000000000000000F
+                A0000000000000000000000F,
+                A00000000000000000000022
             );
         };
         A00000000000000000000015 = {
+            isa = PBXFileReference;
+            lastKnownFileType = text.plist.xml;
+            path = StockSummary.plist;
+            sourceTree = "<group>";
+        };
+        A00000000000000000000016 = {
+            explicitFileType = "wrapper.app-extension";
+            isa = PBXFileReference;
+            path = StockSummary.appex;
+            sourceTree = BUILT_PRODUCTS_DIR;
+        };
+        A00000000000000000000017 = {
+            fileRef = A00000000000000000000003;
+            isa = PBXBuildFile;
+        };
+        A00000000000000000000018 = {
+            isa = PBXFileReference;
+            lastKnownFileType = sourcecode.swift;
+            path = Widget.swift;
+            sourceTree = "<group>";
+        };
+        A00000000000000000000019 = {
+            fileRef = A00000000000000000000018;
+            isa = PBXBuildFile;
+        };
+        A0000000000000000000001A = {
+            buildActionMask = 2147483647;
+            files = (
+                A00000000000000000000017,
+                A00000000000000000000019
+            );
+            isa = PBXSourcesBuildPhase;
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A0000000000000000000001B = {
+            buildActionMask = 2147483647;
+            files = ();
+            isa = PBXFrameworksBuildPhase;
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A0000000000000000000001C = {
+            isa = PBXFileReference;
+            lastKnownFileType = text.json;
+            path = Summary.json;
+            sourceTree = "<group>";
+        };
+        A0000000000000000000001D = {
+            fileRef = A0000000000000000000001C;
+            isa = PBXBuildFile;
+        };
+        A0000000000000000000001E = {
+            buildActionMask = 2147483647;
+            files = (
+                A0000000000000000000001D
+            );
+            isa = PBXResourcesBuildPhase;
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A0000000000000000000001F = {
+            buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                CODE_SIGN_STYLE = Automatic;
+                INFOPLIST_FILE = StockSummary.plist;
+                LD_RUNPATH_SEARCH_PATHS = (
+                    "$(inherited)",
+                    "@executable_path/Frameworks",
+                    "@executable_path/../../Frameworks"
+                );
+                PRODUCT_BUNDLE_IDENTIFIER = org.stocksimulator.phone.summary;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+            };
+            isa = XCBuildConfiguration;
+            name = Debug;
+        };
+        A00000000000000000000020 = {
+            buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                CODE_SIGN_STYLE = Automatic;
+                INFOPLIST_FILE = StockSummary.plist;
+                LD_RUNPATH_SEARCH_PATHS = (
+                    "$(inherited)",
+                    "@executable_path/Frameworks",
+                    "@executable_path/../../Frameworks"
+                );
+                PRODUCT_BUNDLE_IDENTIFIER = org.stocksimulator.phone.summary;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+            };
+            isa = XCBuildConfiguration;
+            name = Release;
+        };
+        A00000000000000000000021 = {
+            buildConfigurations = (
+                A0000000000000000000001F,
+                A00000000000000000000020
+            );
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+            isa = XCConfigurationList;
+        };
+        A00000000000000000000022 = {
+            buildConfigurationList = A00000000000000000000021;
+            buildPhases = (
+                A0000000000000000000001A,
+                A0000000000000000000001B,
+                A0000000000000000000001E
+            );
+            buildRules = ();
+            dependencies = ();
+            isa = PBXNativeTarget;
+            name = StockSummary;
+            productName = StockSummary;
+            productReference = A00000000000000000000016;
+            productType = "com.apple.product-type.app-extension";
+        };
+        A00000000000000000000023 = {
+            containerPortal = A00000000000000000000014;
+            isa = PBXContainerItemProxy;
+            proxyType = 1;
+            remoteGlobalIDString = A00000000000000000000022;
+            remoteInfo = StockSummary;
+        };
+        A00000000000000000000024 = {
+            isa = PBXTargetDependency;
+            target = A00000000000000000000022;
+            targetProxy = A00000000000000000000023;
+        };
+        A00000000000000000000025 = {
+            fileRef = A00000000000000000000016;
+            isa = PBXBuildFile;
+            settings = {
+                ATTRIBUTES = (
+                    RemoveHeadersOnCopy
+                );
+            };
+        };
+        A00000000000000000000026 = {
+            buildActionMask = 2147483647;
+            dstPath = "";
+            dstSubfolderSpec = 13;
+            files = (
+                A00000000000000000000025
+            );
+            isa = PBXCopyFilesBuildPhase;
+            name = "Embed App Extensions";
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A00000000000000000000027 = {
             children = (
                 A00000000000000000000001,
                 A00000000000000000000003,
                 A00000000000000000000005,
                 A00000000000000000000009,
+                A00000000000000000000015,
+                A00000000000000000000018,
+                A0000000000000000000001C,
                 A00000000000000000000010
             );
             isa = PBXGroup;
