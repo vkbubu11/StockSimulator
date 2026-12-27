@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "view": "decision",
+  "kind": "paper",
+  "state": "stale",
+  "strategy_id": "29253c62bf2a79796e7aecb433f32ed6e33e2124edcb357f074136baad0276d2",
+  "source": "paper.sqlite3 + scan_latest.joblib",
+  "updated": "2027-01-04T22:05:00Z",
+  "valid_until": "2027-01-05T21:00:00Z",
+  "message": "A próbavétel nyitási időablaka lezárult. Nincs új vételi javaslat; a naplózott próba korábbi döntés.",
+  "data": {
+    "day": "2027-01-04",
+    "action": "none",
+    "ticker": null,
+    "entry": null,
+    "deadline": null,
+    "indicative_target": null,
+    "coverage": "eligible"
+  }
+}

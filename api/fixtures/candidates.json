@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "view": "candidates",
+  "kind": "scan",
+  "state": "fresh",
+  "strategy_id": "29253c62bf2a79796e7aecb433f32ed6e33e2124edcb357f074136baad0276d2",
+  "source": "scan_latest.joblib",
+  "updated": "2027-01-04T22:00:00Z",
+  "valid_until": "2027-01-05T21:00:00Z",
+  "message": "A lista nem vételi jelzés.",
+  "data": {
+    "day": "2027-01-04",
+    "signal_day": true,
+    "coverage": "eligible",
+    "items": [
+      {
+        "ticker": "AAA",
+        "close": 20.0,
+        "rank": 0.9
+      },
+      {
+        "ticker": "BBB",
+        "close": 30.0,
+        "rank": 0.8
+      }
+    ]
+  }
+}

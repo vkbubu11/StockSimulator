@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "view": "decision",
+  "kind": "paper",
+  "state": "partial",
+  "strategy_id": "29253c62bf2a79796e7aecb433f32ed6e33e2124edcb357f074136baad0276d2",
+  "source": "paper.sqlite3 + scan_latest.joblib",
+  "updated": "2027-01-04T22:05:00Z",
+  "valid_until": "2027-01-05T14:30:00Z",
+  "message": "A 2027-01-04 napi lezárt szűrésben a VIX elérte a 24.5 pontos küszöböt. A rendelkezésre álló listában a feltételeket teljesítő részvények közül ez állt az első helyen a fundamentális rangsorban. Holtversenynél a részvénykód döntött. Hiányos lista; a rangsor nem teljes.",
+  "data": {
+    "day": "2027-01-04",
+    "action": "buy",
+    "ticker": "AAA",
+    "entry": "2027-01-05",
+    "deadline": "2027-07-05",
+    "indicative_target": 22.198895027624307,
+    "coverage": "partial"
+  }
+}

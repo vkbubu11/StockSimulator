@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "view": "decision",
+  "kind": "paper",
+  "state": "missing",
+  "strategy_id": "29253c62bf2a79796e7aecb433f32ed6e33e2124edcb357f074136baad0276d2",
+  "source": "paper.sqlite3 + scan_latest.joblib",
+  "updated": null,
+  "valid_until": null,
+  "message": "Nincs olvasható próbakereskedési napló.",
+  "data": null
+}
