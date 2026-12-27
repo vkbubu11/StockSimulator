@@ -72,3 +72,31 @@ class PortfolioTests(unittest.TestCase):
         changed = self.run_book({0: ["A"], 1: ["B"]})
         pd.testing.assert_frame_equal(r["daily"].iloc[:2], changed["daily"].iloc[:2])
         self.assertAlmostEqual(changed["orders"].flow.sum() + 10000, changed["daily"].cash.iloc[-1])
+
+    def test_same_open_buy_comes_before_the_days_sale(self):
+        """A fills its target on the day B is due to be bought. Neither its cash nor its slot serves B at that open, even if A already gapped up at it."""
+        for opening in (100., 120.):  # target reached during the day, and at the open itself
+            self.prices["A"].loc[self.days[2], ["Open", "High", "Close"]] = [opening, 121., 120.]
+            for limits in (dict(cash=2009), dict(cash=10000, slots=1)):
+                with self.subTest(opening=opening, **limits):
+                    self.cfg = replace(self.cfg, max_positions=limits.get("slots", 3), horizon=4)
+                    r = self.run_book({0: ["A"], 1: ["B"], 2: ["B"]}, limits["cash"])
+                    self.assertEqual(r["rejected"][["day", "ticker"]].values.tolist(), [[self.days[2], "B"]])
+                    self.assertEqual(r["rejected"].reason.tolist(), ["position_limit" if "slots" in limits else "cash"])
+                    log = r["orders"][["day", "ticker", "action"]].values.tolist()
+                    self.assertEqual(log[:3], [[self.days[1], "A", "buy"], [self.days[2], "A", "target"], [self.days[3], "B", "buy"]])
+                    self.assertEqual(r["daily"].fees.loc[self.days[2]], r["orders"].fee.iloc[1])
+
+    def test_order_log_puts_buys_first_and_replays_cash(self):
+        """A is sold on the day B is bought, and B is sold on its own entry day."""
+        self.prices["A"].loc[self.days[2], "High"] = 120.
+        self.prices["B"].loc[self.days[2], "High"] = 120.
+        self.cfg = replace(self.cfg, horizon=4)
+        r = self.run_book({0: ["A"], 1: ["B"]})
+        same = r["orders"][r["orders"].day == self.days[2]]
+        self.assertEqual(same[["ticker", "action"]].values.tolist(), [["B", "buy"], ["A", "target"], ["B", "target"]])
+        self.assertEqual(r["daily"].opening_capital.loc[self.days[2]], 4000.)
+        cash = 10000 + r["orders"].groupby("day").flow.sum().reindex(r["daily"].index, fill_value=0).cumsum()
+        pd.testing.assert_series_equal(cash, r["daily"].cash, check_names=False)
+        again = self.run_book({0: ["A"], 1: ["B"]})
+        pd.testing.assert_frame_equal(r["orders"], again["orders"])
