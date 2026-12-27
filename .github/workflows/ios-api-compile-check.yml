@@ -1,0 +1,26 @@
+name: iOS API independent compile check
+on:
+  push:
+    branches: [codex/82-ios-compile-check]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - name: Check out verification commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Swift version
+        run: swiftc --version && xcodebuild -version
+      - name: Model and API fixture tests
+        run: swiftc Model.swift Remote.swift Tests/main.swift -o "$RUNNER_TEMP/stock-tests" && "$RUNNER_TEMP/stock-tests"
+      - name: Unsigned app and widget simulator build
+        if: always()
+        run: xcodebuild -project StockSimulator.xcodeproj -scheme StockSimulator -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
