@@ -105,6 +105,8 @@ def screener():
         st.info("Még nincs előszűrés. Kattints az „Előszűrés frissítése” gombra (naponta egyszer elég).")
         return
     d = joblib.load(SCAN_FILE)
+    from paper.scan_coverage import show_coverage
+    show_coverage(st, d)
     st.caption(f"Előszűrés: {d['tickers']} NASDAQ-részvény, {d['date']} záróárakkal (készült: {d['created'][:16]}).")
     if not search:
         st.info("Válaszd ki az időtávot és a növekedést, majd kattints a Keresés gombra.")
@@ -435,6 +437,8 @@ def plus5():
             status.warning(no_pick)
             return
         scan = joblib.load(SCAN_FILE)
+        from paper.scan_coverage import show_coverage
+        show_coverage(st, scan)
         h = min(x for x in (21, 63, 126) if x >= T)  # prescreen horizons: nearest at or beyond the exit day
         gcol = f"g{round(gain * 100)}"
         t = scan.get("table")
