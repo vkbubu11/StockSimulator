@@ -30,7 +30,8 @@ let evening = ISO8601DateFormatter().date(from: "2027-01-05T00:30:00Z")!
 let opening = ISO8601DateFormatter().date(from: "2027-01-05T14:30:00Z")!
 let buy = try fixture("decision_buy").get()
 assert(buy.data?.ticker == "AAA" && buy.isCurrent(at: evening) && !buy.isCurrent(at: opening))
-assert(try fixture("decision_partial").get().isCurrent(at: evening))
+let partial = try fixture("decision_partial").get()
+assert(partial.isCurrent(at: evening))
 for name in ["decision_expired", "decision_stale", "decision_missing"] {
     let old = try fixture(name).get()
     assert(!old.isCurrent(at: evening) && old.data?.ticker == nil)
