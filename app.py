@@ -663,7 +663,7 @@ def backtest_page():
         return
     if sig and pd.notna(vix.get(d)) and vix[d] >= cfg.min_vix:
         from replay.session import offer
-        offer(st, raw, d, t.index, cfg, gain, T, amount, top, TRADING_DAY)
+        offer(st, raw, d, t.index, cfg, gain, T, amount, top, TRADING_DAY, factors=fac)
     rows, trades = [], {}
     for tk, x in t.iterrows():
         r = trade(*(raw[f][tk].astype(float) for f in ("Open", "High", "Low", "Close")), d, gain, T, disc, vix=vix if rescue else None)
@@ -1065,4 +1065,5 @@ elemzői besorolás- és célármódosítások 2012 óta, EPS-meglepetések 2002
 CC BY 4.0), Fed és BLS makronaptár, Damodaran (NYU Stern) implikált kockázati prémium, Wikipedia S&P 500-lista, nasdaqtrader.com NASDAQ-lista.
 Ismert torzítás: a visszamérési minta a ma is jegyzett NASDAQ-részvényekből áll; a közben csődbe ment vagy
 kivezetett cégek hiányoznak (túlélési torzítás), ezért a valóságban a célárak elérése valamivel ritkább lehet.""")
+
 

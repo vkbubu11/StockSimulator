@@ -18,7 +18,7 @@ small{color:#596985}h2{font-size:19px}#summary{font-size:17px;font-weight:bold}
 const run=__RUN__, days=run.days, el=id=>document.getElementById(id)
 let i=0,a=0,b=days.length-1,timer=null
 const money=n=>n.toLocaleString('hu-HU',{minimumFractionDigits:2,maximumFractionDigits:2})
-el('source').textContent=run.source+' · '+run.strategy.slice(0,12)+' · 1× = 1 tőzsdenap/másodperc'
+el('source').textContent=run.source+' · '+run.strategy.slice(0,12)+' · '+(run.price_basis==='split_units'?'Napi részvényegység (felosztások szerint)':'Felosztásokkal korrigált ár')+' · 1× = 1 tőzsdenap/másodperc'
 function table(id,head,rows){
  const box=el(id);box.replaceChildren()
  if(!rows.length){box.textContent='Nincs megjeleníthető tétel.';return}
@@ -35,11 +35,11 @@ function draw(n){
  if(i===b)stop()
  const d=days[i], basis={}, events=[]
  for(let k=0;k<=i;k++)for(const [ticker,type,q,px,fee] of days[k].events){
-  if(type==='buy')basis[ticker]=px
+  if(type==='buy')basis[ticker]={price:px,value:q*px}
   if(k>=a)events.push([days[k].day,ticker,type==='buy'?'Vétel':type==='target'?'Célár':'Lejárat',q.toFixed(5),money(px),money(fee)])
  }
  el('summary').textContent=d.day+' · Számla '+money(d.equity)+' USD · Készpénz '+money(d.cash)+' USD'
- table('held',['Papír','Darab','Vétel USD','Ár USD','Bruttó hozam','Adat'],d.holdings.map(([s,q,p,stale])=>[s,q.toFixed(5),money(basis[s]),money(p),money(100*(p/basis[s]-1))+'%',stale?'Utolsó ismert ár':'Záróár']))
+ table('held',['Papír','Darab','Eredeti vételár USD','Ár USD','Bruttó hozam','Adat'],d.holdings.map(([s,q,p,stale])=>[s,q.toFixed(5),money(basis[s].price),money(p),money(100*(q*p/basis[s].value-1))+'%',stale?'Utolsó ismert ár':'Záróár']))
  table('orders',['Dátum','Papír','Művelet','Darab','Ár USD','Díj USD'],events.reverse())
 }
 function play(){
@@ -68,3 +68,4 @@ el('bar').oninput=e=>{stop();draw(+e.target.value)}
 for(const [id,n] of [['first',0],['back',-1],['forward',1]])el(id).onclick=()=>{stop();draw(n?i+n:a)}
 document.addEventListener('visibilitychange',stop);range()
 </script></html>
+

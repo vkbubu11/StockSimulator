@@ -4,7 +4,25 @@ from pathlib import Path
 from math import isclose, isfinite
 
 
-def export(book, cfg, source, sessions):
+def export(book, cfg, source, sessions, factors=None):
+    """Convert split-adjusted engine units to each session's traded share units.
+    
+    Conversion is presentation-only: q / factor * (price * factor) preserves
+    notional, fees, cash, exits and the strategy's decisions. No factor means
+    explicitly split-adjusted display (legacy callers)."""
+    def units(day, ticker, quantity, price):
+        factor = 1.
+        if factors is not None:
+            try:
+                factor = float(factors.at[day, ticker])
+            except (KeyError, ValueError, TypeError) as exc:
+                raise ValueError(f"Hiányzó részvényfelosztási adat: {ticker}, {day.date()}.") from exc
+        if not isfinite(factor) or factor <= 0:
+            raise ValueError(f"Érvénytelen részvényfelosztási adat: {ticker}, {day.date()}.")
+        quantity, price = float(quantity) / factor, float(price) * factor
+        if not (isfinite(quantity) and quantity > 0 and isfinite(price) and price > 0):
+            raise ValueError("Érvénytelen ár vagy darabszám.")
+        return quantity, price
     daily = book["daily"]
     if not daily.index.equals(sessions) or not sessions.is_unique or not sessions.is_monotonic_increasing:
         raise ValueError("Hiányos vagy hibás tőzsdenaptár.")
@@ -12,17 +30,19 @@ def export(book, cfg, source, sessions):
     for r in book["orders"].itertuples():
         if r.day not in sessions or not isfinite(r.price) or r.price <= 0:
             raise ValueError("Érvénytelen kötés.")
-        orders.setdefault(r.day,[]).append([r.ticker,r.action,r.shares,r.price,r.fee,r.flow])
+        q, px = units(r.day, r.ticker, r.shares, r.price)
+        orders.setdefault(r.day,[]).append([str(r.ticker), str(r.action), q, px, float(r.fee), float(r.flow)])
     result = []
     for day, row in daily.iterrows():
-        holdings = [[tk,q,last,tk in row.stale] for tk,(q,last) in row.holdings.items()]
+        holdings = [[str(tk), *units(day, tk, q, last), tk in row.stale]
+                    for tk, (q, last) in row.holdings.items()]
         total = row.cash + sum(q*px for tk,q,px,stale in holdings)
         if not isclose(total,row.equity,abs_tol=1e-6):
             raise ValueError("A pozíciók értéke és a számla eltér.")
-        result.append(dict(day=str(day.date()),cash=row.cash,equity=row.equity,
+        result.append(dict(day=str(day.date()),cash=float(row.cash),equity=float(row.equity),
                            holdings=holdings,events=orders.get(day,[])))
     return json.dumps(dict(version=1,source=source,strategy=cfg.strategy_id,
-                           settings=json.loads(cfg.to_json()),days=result),allow_nan=False)
+                           settings=json.loads(cfg.to_json()),price_basis="split_units" if factors is not None else "adjusted",days=result),allow_nan=False)
 
 
 def page(payload):
@@ -30,7 +50,7 @@ def page(payload):
     return template.replace("__RUN__",payload.replace("<",r"\u003c"))
 
 
-def offer(st, raw, day, names, cfg, gain, horizon, amount, top, session):
+def offer(st, raw, day, names, cfg, gain, horizon, amount, top, session, *, factors=None):
     from dataclasses import replace
     import pandas as pd
     from portfolio.engine import simulate
@@ -46,14 +66,14 @@ def offer(st, raw, day, names, cfg, gain, horizon, amount, top, session):
     if len(available)<2:
         st.info("Még nincs elérhető nyitónap.")
         return
-    prices = {t:pd.DataFrame({f:raw[f][t] for f in ("Open","High","Low","Close")}) for t in names}
+    prices = {t:pd.DataFrame({f:raw[f][t].astype(float) for f in ("Open","High","Low","Close")}) for t in names}
     capital = (amount+fee(amount,scenario))*top
     try:
         book = simulate({day:list(names)},prices,calendar,available[-1],capital,scenario)
         if book["orders"].empty:
             st.warning("Nem teljesült vétel. Ellenőrizd a nyitóárakat.")
             return
-        payload = export(book,scenario,"StockSimulator · historikus OHLC",available)
+        payload = export(book,scenario,"StockSimulator · historikus OHLC",available,factors)
     except ValueError as exc:
         st.error(str(exc))
         return
@@ -61,3 +81,4 @@ def offer(st, raw, day, names, cfg, gain, horizon, amount, top, session):
     key = f"{len(runs)+1}. {day.date()} · +{gain:.0%} · {horizon} nap · {amount:g} USD"
     runs[key]=payload
     st.success(f"Mentve a Szimuláció menübe. {key} · Kihagyott megbízások száma {len(book['rejected'])}")
+
