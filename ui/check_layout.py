@@ -4,6 +4,7 @@ python ui/check_layout.py [--url http://localhost:8501] [--view HTML|/|/p1…] [
 --url nélkül csak a különálló StockSimulator.html fut. Hiba esetén a kilépési kód 1. A CHROMIUM_PATH külön böngészőt ad meg.
 """
 import argparse
+import json
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +19,10 @@ SIZES = [(320, 568), (375, 667), (390, 844), (430, 932), (568, 320), (667, 375),
 BIG = """on => { const all = [...document.querySelectorAll('body *')].filter(e => !e.closest('svg'))
   if (on) all.map(e => [e, parseFloat(getComputedStyle(e).fontSize)]).forEach(([e, s]) => { e.dataset.fs = e.style.fontSize; e.style.fontSize = 2 * s + 'px' })
   else all.forEach(e => { if ('fs' in e.dataset) { e.style.fontSize = e.dataset.fs; delete e.dataset.fs } }) }"""
+RUN = dict(source="StockSimulator · historikus OHLC", strategy="0" * 12, price_basis="split_units", days=[
+    dict(day="2020-02-24", cash=6027.0, equity=6027.0, holdings=[], events=[]),
+    dict(day="2020-02-25", cash=9.0, equity=1234567.89, holdings=[["AAON", 38.35085, 52.15, False], ["GOOGL", 12345.6789, 1234.56, True]],
+         events=[["AAON", "buy", 38.35085, 52.15, 9.0, -2009.0], ["GOOGL", "buy", 12345.6789, 1234.56, 9.0, -2009.0]])])
 TABS = ["Áttekintés", "Ügyletek", "Összehasonlítás", "Szimuláció"]
 
 
@@ -34,6 +39,11 @@ def html_views(page, url):
     yield "HTML ügylet ablak"
     page.evaluate("$('dialog').close();help()")
     yield "HTML útmutató ablak"
+    page.set_content((ROOT / "replay" / "session.html").read_text(encoding="utf-8").replace("__RUN__", json.dumps(RUN)))
+    page.click("#forward")
+    small = page.evaluate("[...document.querySelectorAll('button,select,input')].filter(e => e.getBoundingClientRect().height < 44).map(e => e.id)")
+    assert not small, f"44 pixelnél kisebb vezérlő: {small}"
+    yield "Portfóliópróba lejátszó"
 
 
 def settle(page):

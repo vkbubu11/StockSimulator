@@ -22,6 +22,7 @@ A program egyetlen, világos megjelenést használ. Sötét rendszerbeállítás
 | Célárszámítás | 430 | A jelmagyarázat ráírt a dátumokra | Jelmagyarázat a grafikon fölött |
 | Célárszámítás, Új visszateszt | több | Levágott mutatócímkék és értékek | Sortörés |
 | Eredménytár, Szimuláció | 320, 932, 1024 (200%) | Oldalas görgetés, levágott fülek, egymásra írt számok | Törhető sorok, betűmérethez igazodó kártyák |
+| Portfóliópróba lejátszó | összes | 40–42 pixel magas gombok | Legalább 44 pixel, telefonon 16 pixeles betű |
 | Eredménytár, Szimuláció | telefon | 14 pixeles mezőnél az iPhone ránagyít | 16 pixel érintőképernyőn |
 
 ![Előtte](../docs/ui/elotte.png)
