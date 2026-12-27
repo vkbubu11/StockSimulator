@@ -30,7 +30,8 @@ let evening = ISO8601DateFormatter().date(from: "2027-01-05T00:30:00Z")!
 let opening = ISO8601DateFormatter().date(from: "2027-01-05T14:30:00Z")!
 let buy = try fixture("decision_buy").get()
 assert(buy.data?.ticker == "AAA" && buy.isCurrent(at: evening) && !buy.isCurrent(at: opening))
-assert(try fixture("decision_partial").get().isCurrent(at: evening))
+let partial = try fixture("decision_partial").get()
+assert(partial.isCurrent(at: evening) && partial.warning != nil && buy.warning == nil)
 for name in ["decision_expired", "decision_stale", "decision_missing"] {
     let old = try fixture(name).get()
     assert(!old.isCurrent(at: evening) && old.data?.ticker == nil)
@@ -57,6 +58,19 @@ assert(feed.answer == nil && feed.fault == nil)  // nothing of the previous acco
 feed.finish(feed.start(), fixture("decision_buy"))
 feed.finish(feed.start(), .failure(.expired))
 assert(feed.answer == nil && feed.fault == .expired)
+
+let served = try Data(contentsOf: URL(fileURLWithPath: "../api/fixtures/decision_buy.json"))
+var body = try JSONSerialization.jsonObject(with: served) as! [String: Any]
+body["session_expires"] = "2027-01-05T14:30:00Z"
+let limited = interpret(status: 200, body: try JSONSerialization.data(withJSONObject: body))
+feed.finish(feed.start(), limited)
+feed.expire(at: evening)
+assert(feed.answer != nil)
+feed.finish(feed.start(), .failure(.offline))
+let late = feed.start()
+feed.expire(at: opening)
+feed.finish(late, limited)
+assert(feed.answer == nil && feed.fault == .expired)  // the sign-in ran out without a network
 
 assert(serverAddress("https://pc.example.ts.net/") != nil && serverAddress("http://127.0.0.1:8520") != nil)
 for bad in ["http://192.168.1.2:8520", "https://a:b@pc.example", "https://pc.example/?token=x", "ftp://pc.example", "pc.example", ""] {

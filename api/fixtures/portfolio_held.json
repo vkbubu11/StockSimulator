@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "view": "portfolio",
+  "kind": "paper",
+  "state": "fresh",
+  "strategy_id": "29253c62bf2a79796e7aecb433f32ed6e33e2124edcb357f074136baad0276d2",
+  "source": "paper.sqlite3",
+  "updated": "2027-01-05T22:05:00Z",
+  "valid_until": "2027-01-06T21:00:00Z",
+  "message": null,
+  "warning": null,
+  "data": {
+    "day": "2027-01-05",
+    "position": {
+      "status": "held",
+      "ticker": "AAA",
+      "entry": "2027-01-05",
+      "deadline": "2027-07-05",
+      "target": 22.3
+    },
+    "closed": 0,
+    "reached": 0,
+    "unknown": 0
+  }
+}

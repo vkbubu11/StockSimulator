@@ -18,6 +18,7 @@ ARCHIVE = Path(__file__).resolve().parents[1] / "ios" / "History.json"
 STRATEGIES, PERIODS = ("adaptive30", "base", "adaptive", "fixed30"), ("main", "early")
 AREAS = ("results", "simulation", "calculator", "search", "targets", "backtest", "decision")
 NEW_YORK = "America/New_York"
+WARNINGS = {"partial": PARTIAL_WARNING, "unknown": "Az előszűrés lefedettsége nem igazolható."}
 
 
 class BadRequest(ValueError):
@@ -39,9 +40,9 @@ def number(value):
     return float(value) if value is not None and math.isfinite(value) else None
 
 
-def answer(view, kind, state, source, data, *, strategy=FROZEN_ID, updated=None, valid_until=None, message=None):
+def answer(view, kind, state, source, data, *, strategy=FROZEN_ID, updated=None, valid_until=None, message=None, warning=None):
     return dict(version=1, view=view, kind=kind, state=state, strategy_id=strategy, source=source, updated=utc(updated),
-                valid_until=utc(valid_until), message=message, data=data)
+                valid_until=utc(valid_until), message=message, warning=warning, data=data)
 
 
 class Source:
@@ -65,7 +66,8 @@ class Source:
     def events(self):
         """The log, or None when it is missing or unreadable."""
         try:
-            return records(self.log) if self.log.is_file() else None
+            found = records(self.log) if self.log.is_file() else None
+            return found if found is None or all(isinstance(e, dict) and {"day", "kind"} <= set(e) for e in found) else None
         except (sqlite3.Error, OSError, ValueError):
             return None
 
@@ -74,21 +76,23 @@ class Source:
 
 
 def decision(source):
-    day, events, where = source.day(), source.events(), "paper.sqlite3 + scan_latest.joblib"
+    day, events, scan, where = source.day(), source.events(), source.scan(), "paper.sqlite3 + scan_latest.joblib"
     if not events:
         return answer("decision", "paper", "missing", where, None, message="Nincs olvasható próbakereskedési napló.")
-    v = decision_card(events, day, source.session, source.scan(), now=source.now())
+    v = decision_card(events, day, source.session, scan, now=source.now())
     fresh_buy = "explanation" in v
-    if "action" not in v and "reason" not in v:  # nothing was logged for the last close
+    if "action" not in v:  # nothing was logged for the last close
         return answer("decision", "paper", "stale", where, None, updated=last_record(events, v["latest"]), message=v["message"])
-    state = "stale" if v["action"] == "buy" and not fresh_buy else "partial" if v["coverage_status"] == "partial" else "fresh"
+    # The coverage of a newer or older scan says nothing about the list this decision was made from.
+    coverage = v["coverage_status"] if v["scan_created"] and v["scan_created"] == scan.get("created") else "unknown"
+    state = "stale" if v["action"] == "buy" and not fresh_buy else "fresh" if coverage == "eligible" else "partial"
     after = day + source.session
     data = dict(day=str(day.date()), action="buy" if fresh_buy else "none", ticker=v.get("ticker") if fresh_buy else None,
                 entry=str(v["entry"]) if fresh_buy else None, deadline=str(v["deadline"]) if fresh_buy else None,
-                indicative_target=number(v.get("reference")) if fresh_buy else None, coverage=v["coverage_status"])
-    text = " ".join(x for x in (v.get("explanation") or v.get("message"), v["coverage_warning"]) if x)
+                indicative_target=number(v.get("reference")) if fresh_buy else None, coverage=coverage)
     # A purchase is only possible at the next open. Any other decision stands until the next close.
-    return answer("decision", "paper", state, where, data, updated=v["recorded"], valid_until=at(after, 9, 30) if fresh_buy else at(after, 16), message=text)
+    return answer("decision", "paper", state, where, data, updated=v["recorded"], valid_until=at(after, 9, 30) if fresh_buy else at(after, 16),
+                  message=v.get("explanation") or v.get("message"), warning=WARNINGS.get(coverage))
 
 
 def last_record(events, day):
@@ -98,42 +102,52 @@ def last_record(events, day):
 def candidates(source):
     """Companies that pass the frozen filters whatever the VIX is. signal_day tells whether the rule would buy at all."""
     day, scan, where = source.day(), source.scan(), "scan_latest.joblib"
-    table, status = scan.get("table"), coverage_status(scan)[0]
     needed = ["ticker", "price", "rv63", "dv20", "fund", "mc", "ret3y"]
-    if not isinstance(table, pd.DataFrame) or not {*needed, "h"}.issubset(table) or not source.names.is_file():
-        return answer("candidates", "scan", "missing", where, None, message="Nincs olvasható előszűrés.")
-    names = pd.read_csv(source.names, keep_default_na=False)
-    spacs = set(names.loc[names["Name"].str.contains("Acquisition|Merger Corp", case=False), "Symbol"])
-    picks, _ = select_snapshot(table.loc[table["h"] == 126, needed], FROZEN.min_vix, spacs, FROZEN)
-    logged = [e for e in source.events() or [] if e["day"] == scan.get("date") and e["kind"] in ("decision", "attempt") and e.get("vix") is not None]
-    vix = logged[-1]["vix"] if logged else None
-    scan_day = pd.Timestamp(scan["date"])
-    stale = scan_day != day or not scan.get("closed_session")
-    state = "stale" if stale else "fresh" if status == "eligible" else "partial"
-    message = " ".join(["Az előszűrés nem a legutóbbi lezárt napé."] * stale + [PARTIAL_WARNING] * (status == "partial")
-                       + ["Az előszűrés lefedettsége nem igazolható."] * (status == "unknown") + ["A lista nem vételi jelzés."])
+    try:
+        scan_day = pd.Timestamp(scan["date"])
+        if not (scan["closed_session"] is True and scan["lag"] == 756 and scan_day <= day and source.session.is_on_offset(scan_day)):
+            raise ValueError("Unverifiable scan")
+        # scan.py writes the clock of this computer without a time zone
+        updated = pd.Timestamp(scan["created"]).to_pydatetime().astimezone()
+        names = pd.read_csv(source.names, keep_default_na=False)
+        spacs = set(names.loc[names["Name"].str.contains("Acquisition|Merger Corp", case=False), "Symbol"])
+        picks, _ = select_snapshot(scan["table"].loc[scan["table"]["h"] == 126, needed], FROZEN.min_vix, spacs, FROZEN)
+    except (KeyError, TypeError, ValueError, AttributeError, OSError):
+        return answer("candidates", "scan", "missing", where, None, message="Nincs olvasható, igazolható előszűrés.")
+    status = coverage_status(scan)[0]
+    # Only a decision of the frozen rule made from this very scan tells its VIX.
+    vix = next((e["vix"] for e in reversed(source.events() or []) if e["kind"] in ("decision", "attempt") and e.get("vix") is not None
+                and e.get("model_id") == FROZEN_ID and e.get("holdout") and e["day"] == scan["date"] == e.get("scan_date") and e.get("scan_created") == scan["created"]), None)
     data = dict(day=str(scan_day.date()), signal_day=None if vix is None else vix >= FROZEN.min_vix, coverage=status,
                 items=[dict(ticker=r.ticker, close=number(r.price), rank=number(r.fund)) for r in picks.itertuples()])
-    created = scan.get("created")
-    # scan.py writes the clock of this computer without a time zone
-    updated = None if created is None else pd.Timestamp(created).to_pydatetime().astimezone()
-    return answer("candidates", "scan", state, where, data, updated=updated, valid_until=at(scan_day + source.session, 16), message=message)
+    return answer("candidates", "scan", "stale" if scan_day != day else "fresh" if status == "eligible" else "partial", where, data, updated=updated,
+                  valid_until=at(scan_day + source.session, 16), warning=WARNINGS.get(status),
+                  message="Az előszűrés nem a legutóbbi lezárt napé. " * (scan_day != day) + "A lista nem vételi jelzés.")
 
 
 def portfolio(source):
-    """The single position and the closed trades of the paper account. Never the user's real money."""
+    """The single position and the closed trades of the paper account. Never the user's real money.
+
+    status: held = a later log row proves the purchase; planned = today's decision, before the open; unconfirmed = the open is over, no row proves it yet."""
     day, events, where = source.day(), source.events(), "paper.sqlite3"
     logged = sorted({e["day"] for e in events or [] if e["kind"] != "result" and e.get("model_id") == FROZEN_ID and e.get("holdout") and e["day"] <= str(day.date())})
     if not logged:
         return answer("portfolio", "paper", "missing", where, None, message="Nincs olvasható próbakereskedési napló.")
     last = pd.Timestamp(logged[-1])
-    # On the last close the card decides: a purchase it hides must not appear here either.
-    v = decision_card(events, day, source.session, source.scan(), now=source.now()) if last == day else snapshot(events, last, source.session)
-    position = dict(ticker=v["ticker"], entry=str(v["entry"]), deadline=str(v["deadline"]), target=number(v["target"]),
-                    opened=v["entry"] <= day.date()) if "ticker" in v else None
+    v, today = snapshot(events, last, source.session), decision(source) if last == day else None
+    state, until, message, warning = "fresh" if today else "stale", at(day + source.session, 16), None if today else "A napló nem a legutóbbi lezárt napé.", None
+    position = None
+    if "ticker" in v:
+        status = "held" if v["target"] is not None else "planned" if today and today["data"]["action"] == "buy" else "unconfirmed"
+        if status == "planned":
+            state, until, warning = today["state"], today["valid_until"], today["warning"]
+        elif status == "unconfirmed":
+            state, until, message = "stale", None, "A tervezett vételt még nem igazolja a napló."
+        position = dict(status=status, ticker=v["ticker"], entry=str(v["entry"]), deadline=str(v["deadline"]), target=number(v["target"]))
+        if status == "unconfirmed" and today and v["action"] == "buy" and source.now() < at(day + source.session, 9, 30):
+            position, message = None, today["message"]  # hidden by the decision card before the open: its source is not verifiable
     data = dict(day=str(last.date()), position=position, closed=v["closed"], reached=v["hits"], unknown=v["unknown"])
-    return answer("portfolio", "paper", "fresh" if last == day else "stale", where, data, updated=last_record(events, logged[-1]), valid_until=at(day + source.session, 16),
-                  message=None if last == day else "A napló nem a legutóbbi lezárt napé.")
+    return answer("portfolio", "paper", state, where, data, updated=last_record(events, logged[-1]), valid_until=until, message=message, warning=warning)
 
 
 @lru_cache(1)
@@ -150,7 +164,7 @@ def simulation(source, strategy="adaptive30", period="main"):
 
 
 def widget(source, area="results", strategy="adaptive30"):
-    """Only the line the chosen widget shows."""
+    """Only the line the chosen widget shows, and the warning that must stand beside it."""
     if area not in AREAS or strategy not in STRATEGIES:
         raise BadRequest("Unknown area or strategy")
     if area == "decision":

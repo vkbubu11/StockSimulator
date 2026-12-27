@@ -8,6 +8,7 @@
   "updated": "2027-01-04T22:05:00Z",
   "valid_until": "2027-01-05T14:30:00Z",
   "message": null,
+  "warning": null,
   "data": {
     "day": "2027-01-04",
     "action": "buy",

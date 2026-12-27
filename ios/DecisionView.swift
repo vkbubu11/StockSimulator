@@ -24,7 +24,10 @@ struct DecisionView: View {
             }
         }
         .task(id: connection) { await refresh() }
-        .onReceive(clock) { now = $0 }
+        .onReceive(clock) {
+            now = $0
+            endIfExpired()
+        }
     }
 
     private var signIn: some View {
@@ -58,6 +61,7 @@ struct DecisionView: View {
                 }
                 if let deadline = d.deadline { LabeledContent("Lejárat", value: deadline) }
             }
+            if let warning = answer.warning { Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
             // The explanation of an expired purchase would still read like a signal.
             if let message = answer.message, current || answer.data?.action != "buy" { Text(message) }
             if let updated = answer.updated { LabeledContent("Utolsó frissítés", value: updated.formatted(date: .abbreviated, time: .shortened)) }
@@ -73,10 +77,14 @@ struct DecisionView: View {
         let reply = await used.decision()
         feed.finish(request, reply)
         now = Date()
-        if connection == used, feed.fault?.endsSession == true {
-            Connection.forget()
-            connection = nil
-        }
+        if connection == used { endIfExpired() }
+    }
+
+    private func endIfExpired() {
+        feed.expire(at: now)
+        guard connection != nil, feed.fault?.endsSession == true else { return }
+        Connection.forget()
+        connection = nil
     }
 
     private func signOut(_ old: Connection) {

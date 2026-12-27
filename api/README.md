@@ -14,8 +14,8 @@ A kiszolgáló **csak erről a számítógépről** érhető el. A telefonhoz HT
 ## Belépés
 
 - Minden kérés fejléce: `Authorization: Bearer <kód>`. A kód címben (URL) nem fogadható el.
-- A `data/api_session.json` csak a kód lenyomatát és a lejáratát tárolja. Új kód készítése a régit azonnal érvényteleníti.
-- `DELETE /v1/session`: kijelentkezés, a kód ezután nem használható.
+- A `data/api_sessions` mappában a fájl neve a kód lenyomata, a tartalma csak a lejárat. Új kód készítése a régit azonnal érvényteleníti. Sérült fájl nem ad hozzáférést.
+- `DELETE /v1/session`: kijelentkezés, a kód ezután nem használható. Csak a saját munkamenetet zárja le, egy közben készült újat nem.
 - A kiszolgáló nem naplóz címet és fejlécet. Minden válasz `Cache-Control: no-store`.
 
 | Állapotkód | `error` | Teendő a telefonon |
@@ -46,9 +46,23 @@ A kiszolgáló **csak erről a számítógépről** érhető el. A telefonhoz HT
 | `strategy_id` | a próbakereskedésnél a fagyasztott szabály lenyomata, mentett futásnál a neve |
 | `source` | az adatforrás fájlneve |
 | `updated`, `valid_until` | UTC idő vagy `null`. Vétel csak a következő nyitásig érvényes, más adat a következő zárásig |
-| `message` | megjelenítendő magyarázat, benne a lefedettségi figyelmeztetéssel |
+| `message` | megjelenítendő magyarázat vagy `null` |
+| `warning` | **kötelezően megjelenítendő** figyelmeztetés a hiányos vagy nem igazolható lefedettségről, vagy `null`. A widget is megkapja |
+| `session_expires` | a belépés lejárata. A kliens ekkor hálózat nélkül is törölje az adatot |
 | `data` | a nézet adata, hiányzó forrásnál `null` |
 
-A kliens a `valid_until` után **akkor is elavultnak** mutatja az adatot, ha nem éri el a számítógépet. Ha a napi döntés elrejt egy vételt (lejárt, vagy újrafutott az előszűrés), azt a portfólió és a widget sem mutatja.
+A kliens a `valid_until` után **akkor is elavultnak** mutatja az adatot, ha nem éri el a számítógépet.
+
+A próbaszámla `position.status` mezője:
+
+| `status` | Jelentés | `state` |
+|---|---|---|
+| `planned` | a mai döntés vétele, a nyitás előtt | a napi döntésé, a figyelmeztetéssel együtt |
+| `unconfirmed` | a nyitás elmúlt, de a napló még nem igazolja a vételt | mindig `stale` |
+| `held` | egy későbbi naplósor igazolja a nyitott pozíciót | `fresh`, vagy `stale`, ha a napló nem a legutóbbi napé |
+
+Ha a nyitás előtt a döntés forrása nem igazolható (például újrafutott az előszűrés), a vételt a portfólió és a widget sem mutatja.
+
+A jelöltlistában a `signal_day` csak akkor nem `null`, ha a fagyasztott szabály naplósora pontosan ebből az előszűrésből készült. Hibás dátumú, eltérő beállítású vagy lezáratlan előszűrésnél a válasz `missing`.
 
 Példaválaszok minden állapotra: `api/fixtures/`. A `tests/test_api.py` és a Swift-teszt ugyanezeket használja.
